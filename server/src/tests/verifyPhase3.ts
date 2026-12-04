@@ -84,20 +84,20 @@ async function runTests() {
       email: 'manager1@phase3-test.com',
       fullName: 'Primary Manager One',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
     const manager1Token = signToken({
       userId: manager1._id.toString(),
       email: manager1.email,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
     });
 
     const manager2 = await User.create({
       email: 'manager2@phase3-test.com',
       fullName: 'Secondary Manager Two',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
 
@@ -105,26 +105,26 @@ async function runTests() {
       email: 'employee@phase3-test.com',
       fullName: 'Regular Employee',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const regularToken = signToken({
       userId: regularEmployee._id.toString(),
       email: regularEmployee.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
 
     const inactiveUser = await User.create({
       email: 'inactive@phase3-test.com',
       fullName: 'Inactive User',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: false,
     });
     const inactiveToken = signToken({
       userId: inactiveUser._id.toString(),
       email: inactiveUser.email,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
     });
 
     let testsPassed = 0;
@@ -296,7 +296,19 @@ async function runTests() {
     const inactiveManagerBody = await inactiveManagerRes.json();
     assert(inactiveManagerRes.status === 400, `Expected 400, got ${inactiveManagerRes.status}`);
     assert(inactiveManagerBody.error.code === 'INACTIVE_USER', 'Expected INACTIVE_USER');
-    console.log('✔ Test 10: Nonexistent (404) and inactive (400) manager accounts rejected.');
+
+    const employeeAsManagerRes = await fetch(`${BASE_URL}/api/v1/projects/${createdProjectId}/primary-manager`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ primaryManagerId: regularEmployee._id.toString() }),
+    });
+    const employeeAsManagerBody = await employeeAsManagerRes.json();
+    assert(employeeAsManagerRes.status === 400, `Expected 400 for non-MANAGER, got ${employeeAsManagerRes.status}`);
+    assert(employeeAsManagerBody.error.code === 'INVALID_PRIMARY_MANAGER', 'Expected INVALID_PRIMARY_MANAGER');
+    console.log('✔ Test 10: Nonexistent (404), inactive (400), and non-MANAGER (400) accounts rejected.');
     testsPassed++;
 
     // Test 11: A valid admin can assign an eligible manager during creation

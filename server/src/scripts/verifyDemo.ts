@@ -1,463 +1,655 @@
-import assert from 'node:assert/strict';
-import { connectDatabase, disconnectDatabase } from '../config/database';
+import dotenv from 'dotenv';
 import { User } from '../models/User';
+import { EmployeeProfile } from '../models/EmployeeProfile';
+import { Attendance } from '../models/Attendance';
+import { AttendanceCorrectionRequest } from '../models/AttendanceCorrectionRequest';
+import { AttendanceSettings } from '../models/AttendanceSettings';
+import { CompanyHoliday } from '../models/CompanyHoliday';
+import { LeaveRequest } from '../models/LeaveRequest';
+import { HrAuditLog } from '../models/HrAuditLog';
 import { Project } from '../models/Project';
 import { ProjectMembership } from '../models/ProjectMembership';
+import { ProjectInvitation } from '../models/ProjectInvitation';
+import { JoinRequest } from '../models/JoinRequest';
 import { Task, TaskStatus } from '../models/Task';
 import { TaskComment } from '../models/TaskComment';
 import { Conversation } from '../models/Conversation';
 import { Message } from '../models/Message';
 import { Notification } from '../models/Notification';
 import { ActivityLog } from '../models/ActivityLog';
-import { seedDemo, DEMO_DOMAIN } from './seedDemo';
+import {
+  DEMO_ACCOUNTS,
+  DEMO_EMAILS,
+  DEMO_PASSWORD,
+  DEMO_PROJECT_KEYS,
+  DEMO_INVITE_RAW_TOKEN,
+  assertDemoEnvironment,
+  resolveDemoDatabaseUri,
+  connectDemoDatabaseStrict,
+  assertConnectedDemoDatabase,
+  disconnectDemoDatabase,
+} from './seedDemo';
+import { comparePassword } from '../utils/password';
+import { hashToken } from '../utils/crypto';
+
+export interface AccountAuditInput {
+  _id: { toString(): string };
+  email: string;
+  globalRole: string;
+  isActive: boolean;
+  mustChangePassword?: boolean;
+  passwordHash?: string;
+}
+
+export interface AccountVerificationDetail {
+  email: string;
+  expectedRole: string;
+  found: boolean;
+  duplicateCount: number;
+  actualRole: string | null;
+  roleMatches: boolean;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  passwordValid: boolean;
+  status: 'PASS' | 'FAIL';
+  reasons: string[];
+}
+
+export interface AccountVerificationSummary {
+  expectedCount: number;
+  foundCount: number;
+  correctRoleCount: number;
+  activeCount: number;
+  validPasswordCount: number;
+  mustChangePasswordCount: number;
+  passingCount: number;
+  missingAccounts: string[];
+  conflictingOrFailedAccounts: Array<{ email: string; reasons: string[] }>;
+  accounts: AccountVerificationDetail[];
+  allPassed: boolean;
+}
 
 export interface VerificationReport {
   timestamp: string;
-  checks: { name: string; passed: boolean; details: string }[];
+  readOnly: true;
+  databaseName: string;
+  environment: string;
+  accountSummary: AccountVerificationSummary;
+  checks: { name: string; status: 'PASS' | 'FAIL'; passed: boolean; details: string }[];
   collectionCounts: Record<string, { total: number; demoOwned: number }>;
   allPassed: boolean;
 }
 
-export const verifyDemoDatabase = async (): Promise<VerificationReport> => {
-  console.log('🔍 Starting WorkSpace Database Verification...\n');
-  await connectDatabase();
+/**
+ * Pure read-only evaluator for demo account compliance.
+ * Never logs plaintext passwords or password hashes.
+ */
+export const evaluateDemoAccountsReadOnly = async (
+  foundUsers: AccountAuditInput[],
+  verifyPasswordFn: (passwordHash: string) => Promise<boolean> = (hash) =>
+    hash ? comparePassword(DEMO_PASSWORD, hash) : Promise.resolve(false)
+): Promise<AccountVerificationSummary> => {
+  const byEmail = new Map<string, AccountAuditInput[]>();
+  for (const u of foundUsers) {
+    const key = String(u.email).toLowerCase();
+    const list = byEmail.get(key) ?? [];
+    list.push(u);
+    byEmail.set(key, list);
+  }
 
-  const checks: { name: string; passed: boolean; details: string }[] = [];
+  let foundCount = 0;
+  let correctRoleCount = 0;
+  let activeCount = 0;
+  let validPasswordCount = 0;
+  let mustChangePasswordCount = 0;
+  let passingCount = 0;
+  const missingAccounts: string[] = [];
+  const conflictingOrFailedAccounts: Array<{ email: string; reasons: string[] }> = [];
+  const accounts: AccountVerificationDetail[] = [];
+
+  for (const def of DEMO_ACCOUNTS) {
+    const matches = byEmail.get(def.email.toLowerCase()) ?? [];
+    if (matches.length === 0) {
+      missingAccounts.push(def.email);
+      const reasons = ['Account not found in database'];
+      conflictingOrFailedAccounts.push({ email: def.email, reasons });
+      accounts.push({
+        email: def.email,
+        expectedRole: def.globalRole,
+        found: false,
+        duplicateCount: 0,
+        actualRole: null,
+        roleMatches: false,
+        isActive: false,
+        mustChangePassword: false,
+        passwordValid: false,
+        status: 'FAIL',
+        reasons,
+      });
+      continue;
+    }
+
+    foundCount++;
+    const user = matches[0];
+    const reasons: string[] = [];
+
+    if (matches.length > 1) {
+      reasons.push(`Duplicate email records found (${matches.length})`);
+    }
+
+    const roleMatches = user.globalRole === def.globalRole;
+    if (roleMatches) {
+      correctRoleCount++;
+    } else {
+      reasons.push(`Role mismatch: expected '${def.globalRole}', found '${user.globalRole}'`);
+    }
+
+    const isActive = user.isActive === true;
+    if (isActive) {
+      activeCount++;
+    } else {
+      reasons.push('Account is inactive (isActive !== true)');
+    }
+
+    const mustChangePassword = user.mustChangePassword === true;
+    if (mustChangePassword) {
+      mustChangePasswordCount++;
+    } else {
+      reasons.push(
+        `Mandatory first-login password reset is not active (mustChangePassword=${String(
+          user.mustChangePassword
+        )})`
+      );
+    }
+
+    const passwordValid = await verifyPasswordFn(String(user.passwordHash ?? ''));
+    if (passwordValid) {
+      validPasswordCount++;
+    } else {
+      reasons.push('Stored password hash does not verify against expected demo credential');
+    }
+
+    const passed = reasons.length === 0;
+    if (passed) {
+      passingCount++;
+    } else {
+      conflictingOrFailedAccounts.push({ email: def.email, reasons });
+    }
+
+    accounts.push({
+      email: def.email,
+      expectedRole: def.globalRole,
+      found: true,
+      duplicateCount: matches.length,
+      actualRole: user.globalRole,
+      roleMatches,
+      isActive,
+      mustChangePassword,
+      passwordValid,
+      status: passed ? 'PASS' : 'FAIL',
+      reasons,
+    });
+  }
+
+  return {
+    expectedCount: DEMO_ACCOUNTS.length,
+    foundCount,
+    correctRoleCount,
+    activeCount,
+    validPasswordCount,
+    mustChangePasswordCount,
+    passingCount,
+    missingAccounts,
+    conflictingOrFailedAccounts,
+    accounts,
+    allPassed:
+      passingCount === DEMO_ACCOUNTS.length &&
+      missingAccounts.length === 0 &&
+      conflictingOrFailedAccounts.length === 0,
+  };
+};
+
+/**
+ * Strictly READ-ONLY verification suite for the seeded local 'workspace' database.
+ * Never seeds, creates, repairs, updates, or deletes any database documents.
+ */
+export const verifyDemoDatabase = async (customUri?: string): Promise<VerificationReport> => {
+  assertDemoEnvironment();
+  resolveDemoDatabaseUri(customUri);
+
+  console.log('================================================================');
+  console.log('🔍 WorkSpace Read-Only Demo Verification (Zero DB Writes)');
+  console.log('================================================================\n');
+
+  await connectDemoDatabaseStrict(customUri);
+  assertConnectedDemoDatabase();
+
+  const checks: { name: string; status: 'PASS' | 'FAIL'; passed: boolean; details: string }[] = [];
 
   const addCheck = (name: string, passed: boolean, details: string) => {
-    checks.push({ name, passed, details });
-    const icon = passed ? '✅' : '❌';
-    console.log(`${icon} ${name}`);
-    if (!passed || process.env.VERBOSE) {
-      console.log(`   ${details}`);
-    }
+    const status = passed ? 'PASS' : 'FAIL';
+    checks.push({ name, status, passed, details });
+    console.log(`[${status}] ${name}`);
+    console.log(`   ${details}`);
   };
 
   try {
-    // Ensure demo dataset is present before validating integrity
-    const initialDemoUserCount = await User.countDocuments({ email: new RegExp(`@${DEMO_DOMAIN}$`) });
-    const initialDemoProjectCount = await Project.countDocuments({ key: { $in: ['APOLLO', 'MOBILE', 'PULSE'] } });
-    if (initialDemoUserCount === 0 || initialDemoProjectCount === 0) {
-      console.log('ℹ️ Demo data not detected. Initializing baseline demo seed...');
-      await seedDemo();
-      console.log('------------------------------------------------------------\n');
-    }
     // ------------------------------------------------------------------------
-    // 1. All expected demo users exist
+    // 1. Strict Account & Credential Verification (Read-Only)
     // ------------------------------------------------------------------------
-    const expectedUserEmails = [
-      `pm.sarah@${DEMO_DOMAIN}`,
-      `pm.marcus@${DEMO_DOMAIN}`,
-      `dev.alex@${DEMO_DOMAIN}`,
-      `dev.elena@${DEMO_DOMAIN}`,
-      `qa.liam@${DEMO_DOMAIN}`,
-      `designer.maya@${DEMO_DOMAIN}`,
-    ];
+    const users = await User.find({ email: { $in: [...DEMO_EMAILS] } }).lean();
+    const accountSummary = await evaluateDemoAccountsReadOnly(users);
 
-    const demoUsers = await User.find({ email: { $in: expectedUserEmails } });
-    const userEmailsFound = demoUsers.map((u) => u.email);
-    const allUsersFound = expectedUserEmails.every((e) => userEmailsFound.includes(e));
-    const allUsersActive = demoUsers.every((u) => u.isActive);
+    console.log('--- Account-Level Verification Matrix ---');
+    for (const acc of accountSummary.accounts) {
+      const detail =
+        acc.status === 'PASS'
+          ? `role=${acc.actualRole}, active=true, mustChangePassword=true, auth=VALID`
+          : acc.reasons.join('; ');
+      console.log(`  [${acc.status}] ${acc.email.padEnd(22)} -> ${detail}`);
+    }
+    console.log('');
 
     addCheck(
-      '1. Demo Users Existence & Active State',
-      allUsersFound && allUsersActive && demoUsers.length === expectedUserEmails.length,
-      `Found ${demoUsers.length}/${expectedUserEmails.length} active demo users`
+      '1. All 10 Demo Accounts Present, Role-Aligned, Active, Reset-Required & Password-Verified',
+      accountSummary.allPassed,
+      `Found ${accountSummary.foundCount}/${accountSummary.expectedCount} | Roles ${accountSummary.correctRoleCount}/${accountSummary.expectedCount} | Active ${accountSummary.activeCount}/${accountSummary.expectedCount} | Auth ${accountSummary.validPasswordCount}/${accountSummary.expectedCount} | FirstLoginReset ${accountSummary.mustChangePasswordCount}/${accountSummary.expectedCount}`
     );
 
-    // ------------------------------------------------------------------------
-    // 2. Every project has exactly one valid primary PM
-    // ------------------------------------------------------------------------
-    const demoProjects = await Project.find({ key: { $in: ['APOLLO', 'MOBILE', 'PULSE'] } });
-    let projectsPmValid = demoProjects.length === 3;
-    const pmDetails: string[] = [];
+    const userByEmail = new Map(users.map((u) => [u.email.toLowerCase(), u]));
+    const matchingRoleUserIds = users
+      .filter((u) => {
+        const def = DEMO_ACCOUNTS.find((d) => d.email === u.email);
+        return Boolean(def && def.globalRole === u.globalRole);
+      })
+      .map((u) => u._id);
 
-    for (const p of demoProjects) {
-      if (!p.primaryManagerId) {
-        projectsPmValid = false;
-        pmDetails.push(`${p.key}: Missing primaryManagerId`);
+    // ------------------------------------------------------------------------
+    // 2. EmployeeProfiles & Reporting Manager Hierarchy
+    // ------------------------------------------------------------------------
+    const expectedNonAdminDefs = DEMO_ACCOUNTS.filter((d) => d.globalRole !== 'ADMIN');
+    const nonAdminFoundUsers = expectedNonAdminDefs
+      .map((d) => userByEmail.get(d.email))
+      .filter((u): u is NonNullable<typeof u> => Boolean(u));
+
+    const profiles = await EmployeeProfile.find({
+      userId: { $in: nonAdminFoundUsers.map((u) => u._id) },
+    }).lean();
+    const profileByUserId = new Map(profiles.map((p) => [p.userId.toString(), p]));
+    const manager0 = userByEmail.get('manager0@gmail.com');
+    const manager1 = userByEmail.get('manager1@gmail.com');
+
+    let hierarchyValid =
+      nonAdminFoundUsers.length === expectedNonAdminDefs.length &&
+      profiles.length === expectedNonAdminDefs.length &&
+      Boolean(manager0 && manager1);
+    const hierarchyIssues: string[] = [];
+
+    for (const def of expectedNonAdminDefs) {
+      const u = userByEmail.get(def.email);
+      if (!u) {
+        hierarchyValid = false;
+        hierarchyIssues.push(`Missing user ${def.email}`);
         continue;
       }
-      const pm = await User.findById(p.primaryManagerId);
-      if (!pm || !pm.isActive) {
-        projectsPmValid = false;
-        pmDetails.push(`${p.key}: PM not found or inactive`);
-      } else {
-        pmDetails.push(`${p.key} -> PM: ${pm.fullName} (${pm.email})`);
+      const p = profileByUserId.get(u._id.toString());
+      if (!p || !/^EMP-\d{4,}$/.test(p.employeeCode)) {
+        hierarchyValid = false;
+        hierarchyIssues.push(`Invalid or missing EmployeeProfile for ${def.email}`);
+        continue;
+      }
+      if (def.reportingManagerEmail) {
+        const expectedMgr = userByEmail.get(def.reportingManagerEmail);
+        if (!expectedMgr || !p.reportingManagerId || !p.reportingManagerId.equals(expectedMgr._id)) {
+          hierarchyValid = false;
+          hierarchyIssues.push(`Expected RM ${def.reportingManagerEmail} for ${def.email}`);
+        }
+      } else if (p.reportingManagerId !== null) {
+        hierarchyValid = false;
+        hierarchyIssues.push(`Expected null RM for ${def.email}`);
       }
     }
 
     addCheck(
-      '2. Primary Project Manager Validation',
-      projectsPmValid,
-      pmDetails.join(' | ')
+      '2. EmployeeProfiles, Unique EMP Codes & Reporting Manager Hierarchy',
+      hierarchyValid,
+      hierarchyValid
+        ? `Verified ${profiles.length}/${expectedNonAdminDefs.length} EmployeeProfiles and exact manager0/manager1 reporting hierarchy`
+        : hierarchyIssues.join('; ')
     );
 
     // ------------------------------------------------------------------------
-    // 3. Project memberships reference existing users and projects
+    // 3. Projects, Primary PMs, Memberships, Invitations & Join Requests
     // ------------------------------------------------------------------------
+    const demoProjects = await Project.find({ key: { $in: [...DEMO_PROJECT_KEYS] } }).lean();
     const demoProjectIds = demoProjects.map((p) => p._id);
-    const memberships = await ProjectMembership.find({ projectId: { $in: demoProjectIds } });
-    let membershipsValid = memberships.length > 0;
+    const memberships = await ProjectMembership.find({ projectId: { $in: demoProjectIds } }).lean();
+    const inviteDoc = await ProjectInvitation.findOne({
+      tokenHash: hashToken(DEMO_INVITE_RAW_TOKEN),
+    }).lean();
+    const joinRequests = await JoinRequest.find({ projectId: { $in: demoProjectIds } }).lean();
+    const jrStatuses = new Set(joinRequests.map((j) => j.status));
 
-    for (const m of memberships) {
-      const proj = await Project.findById(m.projectId);
-      const usr = await User.findById(m.userId);
-      if (!proj || !usr || m.status !== 'ACTIVE' || m.role !== 'MEMBER') {
-        membershipsValid = false;
-        break;
-      }
-    }
+    const projectsOk =
+      demoProjects.length === 3 &&
+      demoProjects.every((p) => Boolean(p.primaryManagerId) && p.status === 'ACTIVE') &&
+      memberships.length >= 6 &&
+      memberships.every((m) => m.status === 'ACTIVE') &&
+      Boolean(inviteDoc) &&
+      jrStatuses.has('PENDING') &&
+      jrStatuses.has('APPROVED') &&
+      jrStatuses.has('REJECTED');
 
     addCheck(
-      '3. Project Membership Referential Integrity',
-      membershipsValid,
-      `Verified ${memberships.length} active memberships across ${demoProjects.length} demo projects`
+      '3. Projects, Primary PMs, Memberships, Invitations & Join Requests',
+      projectsOk,
+      `Projects=${demoProjects.length}/3, ActiveMemberships=${memberships.length}, Invitations=${
+        inviteDoc ? 1 : 0
+      }, JoinRequests=${joinRequests.length}`
     );
 
     // ------------------------------------------------------------------------
-    // 4. Every task references a valid project and its assignee (with membership)
+    // 4. Kanban Tasks (All 5 Columns), Positions, Versions & Comments
     // ------------------------------------------------------------------------
-    const tasks = await Task.find({ projectId: { $in: demoProjectIds } });
-    let tasksReferentialValid = tasks.length > 0;
-    const taskInvalidReasons: string[] = [];
+    const tasks = await Task.find({ projectId: { $in: demoProjectIds } }).lean();
+    const requiredStatuses: TaskStatus[] = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'TESTING', 'DONE'];
+    const presentStatuses = new Set(tasks.map((t) => t.status));
+    let tasksOk = tasks.length >= 10 && requiredStatuses.every((s) => presentStatuses.has(s));
 
     for (const t of tasks) {
-      const proj = await Project.findById(t.projectId);
-      if (!proj) {
-        tasksReferentialValid = false;
-        taskInvalidReasons.push(`Task "${t.title}" references missing project`);
-        continue;
+      if (typeof t.position !== 'number' || Number.isNaN(t.position) || t.version < 0) {
+        tasksOk = false;
+        break;
       }
       if (t.assigneeId) {
-        const assignee = await User.findById(t.assigneeId);
-        if (!assignee) {
-          tasksReferentialValid = false;
-          taskInvalidReasons.push(`Task "${t.title}" references missing assignee`);
-          continue;
-        }
-        // Verify assignee is an active member of this project
-        const member = await ProjectMembership.findOne({
-          projectId: t.projectId,
-          userId: t.assigneeId,
-          status: 'ACTIVE',
-        });
-        if (!member) {
-          tasksReferentialValid = false;
-          taskInvalidReasons.push(`Task "${t.title}" assignee ${assignee.email} is not an active project member`);
+        const isActiveMember = memberships.some(
+          (m) =>
+            m.projectId.equals(t.projectId) &&
+            m.userId.equals(t.assigneeId!) &&
+            m.status === 'ACTIVE'
+        );
+        if (!isActiveMember) {
+          tasksOk = false;
+          break;
         }
       }
     }
 
+    const comments = await TaskComment.find({ projectId: { $in: demoProjectIds } }).lean();
     addCheck(
-      '4. Task Project & Assignee Membership Integrity',
-      tasksReferentialValid,
-      tasksReferentialValid
-        ? `All ${tasks.length} tasks have valid projects and assignees with active project membership`
-        : taskInvalidReasons.join('; ')
+      '4. Kanban Tasks (All 5 Columns), Versioning, Assignees & Comments',
+      tasksOk && comments.length >= 3,
+      `Tasks=${tasks.length} across [${Array.from(presentStatuses).join(', ')}], Comments=${comments.length}`
     );
 
     // ------------------------------------------------------------------------
-    // 5. All five Kanban statuses are represented
+    // 5. Group Chat & Private Admin-PM DM Isolation
     // ------------------------------------------------------------------------
-    const requiredStatuses: TaskStatus[] = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'TESTING', 'DONE'];
-    const statusCounts: Record<TaskStatus, number> = {
-      BACKLOG: 0,
-      TODO: 0,
-      IN_PROGRESS: 0,
-      TESTING: 0,
-      DONE: 0,
-    };
-
-    for (const t of tasks) {
-      if (statusCounts[t.status] !== undefined) {
-        statusCounts[t.status]++;
-      }
-    }
-
-    const allStatusesPresent = requiredStatuses.every((s) => statusCounts[s] > 0);
-    const statusSummary = requiredStatuses.map((s) => `${s}: ${statusCounts[s]}`).join(', ');
-
-    addCheck(
-      '5. All 5 Kanban Statuses Represented',
-      allStatusesPresent,
-      `Distribution: [${statusSummary}]`
-    );
-
-    // ------------------------------------------------------------------------
-    // 6. Task positions and versions satisfy existing model requirements
-    // ------------------------------------------------------------------------
-    let taskOrderingValid = true;
-    for (const t of tasks) {
-      if (typeof t.position !== 'number' || isNaN(t.position) || typeof t.version !== 'number' || t.version < 0) {
-        taskOrderingValid = false;
-        break;
-      }
-    }
-
-    addCheck(
-      '6. Task Ordering & Optimistic Versioning Validity',
-      taskOrderingValid,
-      `All ${tasks.length} tasks possess valid numeric fractional positions and non-negative version counters`
-    );
-
-    // ------------------------------------------------------------------------
-    // 7. Comments reference valid tasks, projects, and authors
-    // ------------------------------------------------------------------------
-    const comments = await TaskComment.find({ projectId: { $in: demoProjectIds } });
-    let commentsValid = comments.length > 0;
-    const commentInvalidReasons: string[] = [];
-
-    for (const c of comments) {
-      const task = await Task.findById(c.taskId);
-      const proj = await Project.findById(c.projectId);
-      const author = await User.findById(c.authorId);
-
-      if (!task || !proj || !author) {
-        commentsValid = false;
-        commentInvalidReasons.push(`Comment ${c._id} has invalid task/project/author reference`);
-        continue;
-      }
-
-      // Check author belongs to the project
-      const member = await ProjectMembership.findOne({
-        projectId: c.projectId,
-        userId: c.authorId,
-        status: 'ACTIVE',
-      });
-      if (!member) {
-        commentsValid = false;
-        commentInvalidReasons.push(`Comment author ${author.email} is not a member of project ${proj.key}`);
-      }
-    }
-
-    addCheck(
-      '7. Task Comments Integrity & Author Membership',
-      commentsValid,
-      commentsValid
-        ? `All ${comments.length} comments reference existing tasks, projects, and authorized author members`
-        : commentInvalidReasons.join('; ')
-    );
-
-    // ------------------------------------------------------------------------
-    // 8. Conversations and messages have valid participants, references, and authors
-    // ------------------------------------------------------------------------
-    const groupConvs = await Conversation.find({ projectId: { $in: demoProjectIds } });
+    const dmManagerIds = [manager0, manager1].filter(Boolean).map((m) => m!._id);
+    const groupConvs = await Conversation.find({
+      type: 'PROJECT_GROUP',
+      projectId: { $in: demoProjectIds },
+    }).lean();
     const dmConvs = await Conversation.find({
       type: 'ADMIN_PM_DM',
-      participants: { $in: demoUsers.map((u) => u._id) },
-    });
+      participants: { $in: dmManagerIds },
+    }).lean();
     const allDemoConvs = [...groupConvs, ...dmConvs];
     const demoConvIds = allDemoConvs.map((c) => c._id);
-    const messages = await Message.find({ conversationId: { $in: demoConvIds } });
+    const messages = await Message.find({ conversationId: { $in: demoConvIds } }).lean();
+    const adminUser = userByEmail.get('admin0@gmail.com');
 
-    let convsValid = allDemoConvs.length > 0 && messages.length > 0;
-    for (const m of messages) {
-      const conv = allDemoConvs.find((c) => c._id.equals(m.conversationId));
-      if (!conv) {
-        convsValid = false;
-        break;
-      }
-      const isParticipant = conv.participants.some((p) => p.equals(m.senderId));
-      if (!isParticipant) {
-        convsValid = false;
-        break;
-      }
-    }
-
-    addCheck(
-      '8. Chat Conversations & Message Authorship Validity',
-      convsValid,
-      `Verified ${allDemoConvs.length} conversations (${groupConvs.length} group, ${dmConvs.length} DM) and ${messages.length} messages with valid participant authorship`
-    );
-
-    // ------------------------------------------------------------------------
-    // 9. Notifications reference valid recipients and entities
-    // ------------------------------------------------------------------------
-    const demoUserIds = demoUsers.map((u) => u._id);
-    const notifications = await Notification.find({ recipientId: { $in: demoUserIds } });
-    const notificationTypesFound = new Set(notifications.map((n) => n.type));
-    const all5TypesPresent =
-      notificationTypesFound.has('TASK_ASSIGNED') &&
-      notificationTypesFound.has('TASK_STATUS_CHANGED') &&
-      notificationTypesFound.has('JOIN_REQUEST_CREATED') &&
-      notificationTypesFound.has('JOIN_REQUEST_RESOLVED') &&
-      notificationTypesFound.has('INVITATION_RECEIVED');
-
-    const hasRead = notifications.some((n) => n.isRead === true);
-    const hasUnread = notifications.some((n) => n.isRead === false);
-
-    addCheck(
-      '9. Notification Types & Read/Unread State Coverage',
-      notifications.length >= 5 && all5TypesPresent && hasRead && hasUnread,
-      `Found ${notifications.length} demo notifications covering all 5 types (Read: ${notifications.filter((n) => n.isRead).length}, Unread: ${notifications.filter((n) => !n.isRead).length})`
-    );
-
-    // ------------------------------------------------------------------------
-    // 10. Activity logs reference valid actors and projects
-    // ------------------------------------------------------------------------
-    const activities = await ActivityLog.find({ projectId: { $in: demoProjectIds } });
-    let activitiesValid = activities.length > 0;
-
-    for (const a of activities) {
-      const proj = await Project.findById(a.projectId);
-      const actor = await User.findById(a.actorId);
-      if (!proj || !actor || !a.action || !a.entityType) {
-        activitiesValid = false;
-        break;
-      }
-    }
-
-    addCheck(
-      '10. Activity Audit Log Integrity',
-      activitiesValid,
-      `Verified ${activities.length} activity audit log records with valid actors, projects, and actions`
-    );
-
-    // ------------------------------------------------------------------------
-    // 11. Private admin–PM conversations remain isolated
-    // ------------------------------------------------------------------------
-    let dmIsolationValid = dmConvs.length > 0;
-    const admin = await User.findOne({ globalRole: 'ADMIN' });
-
-    for (const dm of dmConvs) {
-      if (dm.participants.length !== 2) {
-        dmIsolationValid = false;
-        break;
-      }
-      const hasAdmin = admin && dm.participants.some((p) => p.equals(admin._id));
-      const hasDemoPm = dm.participants.some(
-        (p) =>
-          p.equals(demoUsers.find((u) => u.email === `pm.sarah@${DEMO_DOMAIN}`)?._id) ||
-          p.equals(demoUsers.find((u) => u.email === `pm.marcus@${DEMO_DOMAIN}`)?._id)
+    const dmValid =
+      dmConvs.length >= 2 &&
+      Boolean(adminUser) &&
+      dmConvs.every(
+        (c) =>
+          c.participants.length === 2 &&
+          c.participants.some((p) => p.equals(adminUser!._id)) &&
+          c.participants.some(
+            (p) => (manager0 && p.equals(manager0._id)) || (manager1 && p.equals(manager1._id))
+          )
       );
 
-      if (!hasAdmin || !hasDemoPm) {
-        dmIsolationValid = false;
-        break;
-      }
-    }
-
     addCheck(
-      '11. Admin–PM Direct Message Privacy Isolation',
-      dmIsolationValid,
-      `Strictly 2 participants per DM (Admin + Primary PM); no unauthorized employees present`
+      '5. Conversations, Messages & Admin-PM DM Isolation',
+      groupConvs.length === 3 && dmValid && messages.length >= 6,
+      `Group=${groupConvs.length}/3, AdminPM_DM=${dmConvs.length}, Messages=${messages.length}`
     );
 
     // ------------------------------------------------------------------------
-    // 12. Idempotency Check: Re-run seedDemo and verify counts remain identical
+    // 6. Notifications (All 5 Types, Read & Unread States)
     // ------------------------------------------------------------------------
-    console.log('\n🔁 Running idempotency test: Executing seedDemo() a second time...');
-    const nonDemoUserCountBefore = await User.countDocuments({ email: { $not: new RegExp(`@${DEMO_DOMAIN}$`) } });
-    const nonDemoProjectCountBefore = await Project.countDocuments({ key: { $nin: ['APOLLO', 'MOBILE', 'PULSE'] } });
-
-    const secondSeedResult = await seedDemo();
-
-    const nonDemoUserCountAfter = await User.countDocuments({ email: { $not: new RegExp(`@${DEMO_DOMAIN}$`) } });
-    const nonDemoProjectCountAfter = await Project.countDocuments({ key: { $nin: ['APOLLO', 'MOBILE', 'PULSE'] } });
-
-    const zeroCreatedOnRerun =
-      secondSeedResult.users.created === 0 &&
-      secondSeedResult.projects.created === 0 &&
-      secondSeedResult.memberships.created === 0 &&
-      secondSeedResult.tasks.created === 0 &&
-      secondSeedResult.comments.created === 0 &&
-      secondSeedResult.conversations.created === 0 &&
-      secondSeedResult.messages.created === 0 &&
-      secondSeedResult.notifications.created === 0 &&
-      secondSeedResult.activityLogs.created === 0;
-
-    const nonDemoPreserved =
-      nonDemoUserCountBefore === nonDemoUserCountAfter &&
-      nonDemoProjectCountBefore === nonDemoProjectCountAfter;
+    const notifications = await Notification.find({
+      recipientId: { $in: matchingRoleUserIds },
+    }).lean();
+    const nTypes = new Set(notifications.map((n) => n.type));
+    const notifOk =
+      notifications.length >= 5 &&
+      nTypes.has('TASK_ASSIGNED') &&
+      nTypes.has('TASK_STATUS_CHANGED') &&
+      nTypes.has('JOIN_REQUEST_CREATED') &&
+      nTypes.has('JOIN_REQUEST_RESOLVED') &&
+      nTypes.has('INVITATION_RECEIVED') &&
+      notifications.some((n) => n.isRead) &&
+      notifications.some((n) => !n.isRead);
 
     addCheck(
-      '12. Idempotency & Preservation of Non-Demo Data',
-      zeroCreatedOnRerun && nonDemoPreserved,
-      `Re-run created 0 new records (all reused/updated). Non-demo users (${nonDemoUserCountBefore}) and projects (${nonDemoProjectCountBefore}) completely unchanged.`
+      '6. Notifications Coverage (All 5 Types & Read/Unread)',
+      notifOk,
+      `Total=${notifications.length} (types: ${Array.from(nTypes).join(', ') || 'none'})`
     );
 
     // ------------------------------------------------------------------------
-    // Summary Table of Database Collection Counts
+    // 7. Attendance Settings, Holidays, Records & Correction Requests
+    // ------------------------------------------------------------------------
+    const settingsDoc = await AttendanceSettings.findOne({ key: 'DEFAULT' }).lean();
+    const holidays = await CompanyHoliday.find({}).lean();
+    const attRecords = await Attendance.find({ employeeId: { $in: matchingRoleUserIds } }).lean();
+    const corrReqs = await AttendanceCorrectionRequest.find({
+      employeeId: { $in: matchingRoleUserIds },
+    }).lean();
+
+    const attStatuses = new Set(attRecords.map((a) => a.status));
+    const hasIncomplete = attRecords.some((a) => a.isIncomplete && a.checkOutTime === null);
+    const corrStatuses = new Set(corrReqs.map((c) => c.status));
+
+    const attOk =
+      Boolean(settingsDoc) &&
+      holidays.length >= 3 &&
+      attStatuses.has('PRESENT') &&
+      attStatuses.has('LATE') &&
+      attStatuses.has('HALF_DAY') &&
+      attStatuses.has('ABSENT') &&
+      hasIncomplete &&
+      corrStatuses.has('PENDING') &&
+      corrStatuses.has('APPROVED') &&
+      corrStatuses.has('REJECTED');
+
+    addCheck(
+      '7. HRMS Attendance Settings, Holidays, Punch Statuses & Corrections',
+      attOk,
+      `Settings=${settingsDoc ? 1 : 0}, Holidays=${holidays.length}, Records=${attRecords.length} (${Array.from(attStatuses).join(', ') || 'none'}), Corrections=${corrReqs.length}`
+    );
+
+    // ------------------------------------------------------------------------
+    // 8. Leave Requests, EligibleDates & Status Lifecycle
+    // ------------------------------------------------------------------------
+    const leaves = await LeaveRequest.find({ employeeId: { $in: matchingRoleUserIds } }).lean();
+    const lStatuses = new Set(leaves.map((l) => l.status));
+    const lTypes = new Set(leaves.map((l) => l.leaveType));
+    const hasHalfDay = leaves.some((l) => l.durationType === 'HALF_DAY');
+    const hasOverride = leaves.some((l) => Boolean(l.overriddenBy && l.previousDecision));
+    const allEligibleValid = leaves.every(
+      (l) => Array.isArray(l.eligibleDates) && l.eligibleDates.length >= 1
+    );
+
+    const leavesOk =
+      leaves.length >= 6 &&
+      allEligibleValid &&
+      lStatuses.has('PENDING') &&
+      lStatuses.has('APPROVED') &&
+      lStatuses.has('REJECTED') &&
+      lStatuses.has('WITHDRAWN') &&
+      lStatuses.has('CANCELLED') &&
+      lTypes.has('CASUAL_LEAVE') &&
+      lTypes.has('SICK_LEAVE') &&
+      lTypes.has('UNPAID_LEAVE') &&
+      hasHalfDay &&
+      hasOverride;
+
+    addCheck(
+      '8. HRMS Leave Requests, EligibleDates, Types & Override History',
+      leavesOk,
+      `Leaves=${leaves.length} across statuses [${Array.from(lStatuses).join(', ') || 'none'}]`
+    );
+
+    // ------------------------------------------------------------------------
+    // 9. Strict Audit Domain Separation & Zero Secret Leakage
+    // ------------------------------------------------------------------------
+    const actLogs = await ActivityLog.find({ projectId: { $in: demoProjectIds } }).lean();
+    const hrLogs = await HrAuditLog.find({
+      $or: [
+        { actorId: { $in: matchingRoleUserIds } },
+        { targetUserId: { $in: matchingRoleUserIds } },
+      ],
+    }).lean();
+
+    const actActions = new Set(actLogs.map((a) => a.action));
+    const hrActions = new Set<string>(hrLogs.map((h) => h.action));
+    const hrLogString = JSON.stringify(hrLogs);
+    const noSecretsLeaked =
+      !hrLogString.includes('passwordHash') && !hrLogString.includes('temporaryPassword');
+
+    const auditOk =
+      actLogs.length >= 3 &&
+      hrLogs.length >= 4 &&
+      noSecretsLeaked &&
+      !actActions.has('LEAVE_REQUEST_APPROVED') &&
+      !actActions.has('USER_DEACTIVATED') &&
+      !hrActions.has('PROJECT_CREATED') &&
+      !hrActions.has('TASK_CREATED');
+
+    addCheck(
+      '9. Audit Domain Separation (HrAuditLog vs ActivityLog) & Zero Secret Leakage',
+      auditOk,
+      `ActivityLogs=${actLogs.length}, HrAuditLogs=${hrLogs.length}, NoSecrets=${noSecretsLeaked}`
+    );
+
+    // ------------------------------------------------------------------------
+    // Collection Summary
     // ------------------------------------------------------------------------
     const collectionCounts: Record<string, { total: number; demoOwned: number }> = {
       users: {
         total: await User.countDocuments(),
-        demoOwned: await User.countDocuments({ email: new RegExp(`@${DEMO_DOMAIN}$`) }),
+        demoOwned: users.length,
+      },
+      employeeprofiles: {
+        total: await EmployeeProfile.countDocuments(),
+        demoOwned: profiles.length,
       },
       projects: {
         total: await Project.countDocuments(),
-        demoOwned: await Project.countDocuments({ key: { $in: ['APOLLO', 'MOBILE', 'PULSE'] } }),
+        demoOwned: demoProjects.length,
       },
       projectmemberships: {
         total: await ProjectMembership.countDocuments(),
-        demoOwned: await ProjectMembership.countDocuments({ projectId: { $in: demoProjectIds } }),
+        demoOwned: memberships.length,
       },
       tasks: {
         total: await Task.countDocuments(),
-        demoOwned: await Task.countDocuments({ projectId: { $in: demoProjectIds } }),
+        demoOwned: tasks.length,
       },
-      taskcomments: {
-        total: await TaskComment.countDocuments(),
-        demoOwned: await TaskComment.countDocuments({ projectId: { $in: demoProjectIds } }),
+      attendance: {
+        total: await Attendance.countDocuments(),
+        demoOwned: attRecords.length,
       },
-      conversations: {
-        total: await Conversation.countDocuments(),
-        demoOwned: await Conversation.countDocuments({
-          $or: [
-            { projectId: { $in: demoProjectIds } },
-            { type: 'ADMIN_PM_DM', participants: { $in: demoUserIds } },
-          ],
-        }),
+      correctionrequests: {
+        total: await AttendanceCorrectionRequest.countDocuments(),
+        demoOwned: corrReqs.length,
       },
-      messages: {
-        total: await Message.countDocuments(),
-        demoOwned: await Message.countDocuments({ conversationId: { $in: demoConvIds } }),
+      leaverequests: {
+        total: await LeaveRequest.countDocuments(),
+        demoOwned: leaves.length,
       },
-      notifications: {
-        total: await Notification.countDocuments(),
-        demoOwned: await Notification.countDocuments({ recipientId: { $in: demoUserIds } }),
+      hrauditlogs: {
+        total: await HrAuditLog.countDocuments(),
+        demoOwned: hrLogs.length,
       },
       activitylogs: {
         total: await ActivityLog.countDocuments(),
-        demoOwned: await ActivityLog.countDocuments({ projectId: { $in: demoProjectIds } }),
+        demoOwned: actLogs.length,
       },
     };
 
-    console.log('\n============================================================');
-    console.log('📊 Database Collection Record Summary');
-    console.log('============================================================');
-    for (const [col, counts] of Object.entries(collectionCounts)) {
-      console.log(`  ${col.padEnd(20)}: ${String(counts.total).padStart(4)} total (${counts.demoOwned} demo)`);
-    }
-    console.log('============================================================\n');
-
     const allPassed = checks.every((c) => c.passed);
-    if (allPassed) {
-      console.log('🎉 ALL 12 DATABASE INTEGRITY AND IDEMPOTENCY CHECKS PASSED!\n');
+
+    console.log('\n================================================================');
+    console.log('📊 Demo Verification Report Summary (Read-Only)');
+    console.log('================================================================');
+    console.log(`  Overall Result                     : ${allPassed ? 'PASS' : 'FAIL'}`);
+    console.log(
+      `  Expected Demo Accounts Found       : ${accountSummary.foundCount} / ${accountSummary.expectedCount}`
+    );
+    console.log(
+      `  Accounts With Correct Roles        : ${accountSummary.correctRoleCount} / ${accountSummary.expectedCount}`
+    );
+    console.log(
+      `  Active Demo Accounts               : ${accountSummary.activeCount} / ${accountSummary.expectedCount}`
+    );
+    console.log(
+      `  Accounts With Valid Demo Password  : ${accountSummary.validPasswordCount} / ${accountSummary.expectedCount}`
+    );
+    console.log(
+      `  Accounts Requiring Password Change : ${accountSummary.mustChangePasswordCount} / ${accountSummary.expectedCount}`
+    );
+    console.log(
+      `  Missing Demo Accounts              : ${
+        accountSummary.missingAccounts.length > 0
+          ? accountSummary.missingAccounts.join(', ')
+          : 'None'
+      }`
+    );
+    if (accountSummary.conflictingOrFailedAccounts.length > 0) {
+      console.log('  Account Failures / Conflicts       :');
+      for (const item of accountSummary.conflictingOrFailedAccounts) {
+        console.log(`    - ${item.email}: ${item.reasons.join('; ')}`);
+      }
     } else {
-      console.error('❌ SOME CHECKS FAILED!');
+      console.log('  Account Failures / Conflicts       : None');
     }
+
+    console.log('\n  Collection Counts (Total vs Demo-Matched):');
+    for (const [col, counts] of Object.entries(collectionCounts)) {
+      console.log(
+        `    ${col.padEnd(20)}: ${String(counts.total).padStart(4)} total (${counts.demoOwned} matched)`
+      );
+    }
+    console.log('================================================================\n');
 
     return {
       timestamp: new Date().toISOString(),
+      readOnly: true,
+      databaseName: 'workspace',
+      environment: process.env.NODE_ENV || 'unknown',
+      accountSummary,
       checks,
       collectionCounts,
       allPassed,
     };
   } finally {
     if (require.main === module) {
-      await disconnectDatabase().catch(() => {});
+      await disconnectDemoDatabase().catch(() => {});
     }
   }
 };
 
-// Execute if run directly from CLI
 if (require.main === module) {
+  dotenv.config();
   verifyDemoDatabase()
     .then((report) => process.exit(report.allPassed ? 0 : 1))
     .catch((err) => {
-      console.error('Verification error:', err);
+      console.error('❌ Verification failed:', (err as Error).message);
       process.exit(1);
     });
 }

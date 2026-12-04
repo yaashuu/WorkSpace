@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Mail, Lock, Eye, EyeOff, AlertCircle, ArrowRight, Layers } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, AlertCircle, ArrowRight, Layers, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRouter } from '../context/RouterContext';
 import { Input } from '../components/ui/Input';
@@ -19,11 +19,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onClearToasts, onTriggerTo
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Field validation errors
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
-  // Form submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -62,13 +60,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onClearToasts, onTriggerTo
     setServerError(null);
 
     try {
-      await login({
+      const authenticatedUser = await login({
         email: email.trim().toLowerCase(),
         password,
       });
 
-      // On successful authentication, navigate to dashboard
-      navigate('/dashboard', { replace: true });
+      if (authenticatedUser.mustChangePassword) {
+        navigate('/change-password', { replace: true });
+      } else {
+        navigate('/dashboard', { replace: true });
+      }
     } catch (err) {
       let errorMessage = 'An unexpected error occurred during login. Please try again.';
 
@@ -123,11 +124,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onClearToasts, onTriggerTo
               Welcome back
             </h1>
             <p className="text-sm text-slate-500 mt-1.5">
-              Sign in to access your projects, tasks, and team discussions.
+              Sign in with your organization credentials to access WorkSpace.
             </p>
           </div>
 
-          {/* Server Error Alert */}
           {serverError && (
             <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3 animate-fade-in">
               <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
@@ -137,7 +137,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onClearToasts, onTriggerTo
             </div>
           )}
 
-          {/* Login Form */}
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <Input
               label="Email Address"
@@ -198,22 +197,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onClearToasts, onTriggerTo
             </div>
           </form>
 
-          {/* Registration Link */}
-          <div className="mt-6 text-center text-xs text-slate-500 pt-5 border-t border-slate-100">
-            Don&apos;t have an account?{' '}
-            <button
-              type="button"
-              onClick={() => navigate('/register')}
-              className="font-semibold text-primary hover:text-primary-hover underline underline-offset-2 transition-colors cursor-pointer"
-            >
-              Create an account
-            </button>
+          {/* Provisioned Access Notice */}
+          <div className="mt-6 text-center text-xs text-slate-500 pt-5 border-t border-slate-100 flex items-center justify-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span>Accounts are provisioned by your Administrator or HR Manager.</span>
           </div>
         </div>
 
-        {/* Subtle Tagline Footer */}
         <div className="mt-8 text-center text-xs text-slate-400">
-          &copy; {new Date().getFullYear()} WorkSpace. Simple, modern project management.
+          &copy; {new Date().getFullYear()} WorkSpace. Enterprise HRMS &amp; Project Management.
         </div>
       </div>
     </div>

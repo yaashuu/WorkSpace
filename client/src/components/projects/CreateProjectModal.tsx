@@ -241,7 +241,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             </label>
             <span className="text-[11px] text-slate-400 flex items-center gap-1">
               <UserCheck className="w-3 h-3" />
-              Eligible active employees
+              Eligible active managers
             </span>
           </div>
 
@@ -270,7 +270,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             </div>
           ) : managers.length === 0 ? (
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
-              No eligible employees found. Only active users with role <code>USER</code> can be designated as Primary Project Managers.
+              No eligible managers found. Only active users with role <code>MANAGER</code> can be designated as Primary Project Managers.
             </div>
           ) : (
             <select
@@ -284,7 +284,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               className="w-full h-9.5 px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors cursor-pointer"
             >
               <option value="" disabled>
-                Select an eligible employee...
+                Select an eligible manager...
               </option>
               {managers.map((mgr) => (
                 <option key={mgr._id} value={mgr._id}>

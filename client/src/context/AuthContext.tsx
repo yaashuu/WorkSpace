@@ -2,9 +2,10 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import {
   AuthUser,
   LoginCredentials,
-  RegisterCredentials,
+  ChangePasswordInput,
   AuthApiResponse,
   UserApiResponse,
+  ChangePasswordApiResponse,
 } from '../types/auth';
 import { apiClient, ApiClientError, getToken, setToken, removeToken } from '../lib/api';
 
@@ -15,9 +16,10 @@ interface AuthContextType {
   isAuthenticated: boolean;
   networkError: boolean;
   login: (credentials: LoginCredentials) => Promise<AuthUser>;
-  register: (credentials: RegisterCredentials) => Promise<AuthUser>;
+  changePassword: (input: ChangePasswordInput) => Promise<AuthUser>;
   logout: () => void;
   refreshUser: () => Promise<void>;
+  updateCurrentUser: (updatedUser: AuthUser, newToken?: string) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -49,8 +51,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch (err) {
       if (err instanceof ApiClientError) {
-        // Check if the error is specifically an unauthenticated/invalid session error
-        // e.g. TOKEN_EXPIRED, INVALID_TOKEN, UNAUTHORIZED, ACCOUNT_NOT_FOUND, or ACCOUNT_INACTIVE
         const isSessionAuthFailure =
           err.statusCode === 401 ||
           (err.statusCode === 403 && err.code === 'ACCOUNT_INACTIVE');
@@ -60,11 +60,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(null);
           setTokenState(null);
         } else if (err.isNetworkError || err.statusCode >= 500) {
-          // Temporary server outage or network error: preserve token and session
           setNetworkError(true);
         }
       } else {
-        // Unknown exception: preserve token to prevent accidental session loss
         console.error('Unexpected error during session restoration:', err);
       }
     } finally {
@@ -90,23 +88,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return authUser;
   };
 
-  const register = async (credentials: RegisterCredentials): Promise<AuthUser> => {
-    const response = await apiClient<AuthApiResponse>('/auth/register', {
+  const changePassword = async (input: ChangePasswordInput): Promise<AuthUser> => {
+    const response = await apiClient<ChangePasswordApiResponse>('/auth/change-password', {
       method: 'POST',
-      body: JSON.stringify({
-        fullName: credentials.fullName,
-        email: credentials.email,
-        password: credentials.password,
-        avatarUrl: credentials.avatarUrl || null,
-      }),
+      body: JSON.stringify(input),
     });
 
-    const { user: authUser, token: authToken } = response.data;
-    setToken(authToken);
-    setTokenState(authToken);
-    setUser(authUser);
+    const updatedUser = response.data.user;
+    setUser(updatedUser);
     setNetworkError(false);
-    return authUser;
+    return updatedUser;
   };
 
   const logout = useCallback(() => {
@@ -133,6 +124,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const updateCurrentUser = useCallback((updatedUser: AuthUser, newToken?: string) => {
+    setUser(updatedUser);
+    if (newToken) {
+      setToken(newToken);
+      setTokenState(newToken);
+    }
+  }, []);
+
   const value: AuthContextType = {
     user,
     token,
@@ -140,9 +139,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isAuthenticated: Boolean(user && token),
     networkError,
     login,
-    register,
+    changePassword,
     logout,
     refreshUser,
+    updateCurrentUser,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

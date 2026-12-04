@@ -117,7 +117,7 @@ async function runValidationSecurityTests() {
       email: 'pm@val-test.com',
       passwordHash,
       fullName: 'Validation Project Manager',
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
 
@@ -125,7 +125,7 @@ async function runValidationSecurityTests() {
       email: 'empa@val-test.com',
       passwordHash,
       fullName: 'Validation Member A',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -133,7 +133,7 @@ async function runValidationSecurityTests() {
       email: 'empb@val-test.com',
       passwordHash,
       fullName: 'Validation Member B (Isolated Project B)',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -141,7 +141,7 @@ async function runValidationSecurityTests() {
       email: 'inactive@val-test.com',
       passwordHash,
       fullName: 'Validation Inactive Account',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: false,
     });
 
@@ -248,16 +248,20 @@ async function runValidationSecurityTests() {
     );
 
     await testCase(
-      'Registration rejecting $gt operator injection in email (expects 400 VALIDATION_ERROR)',
+      'Employee provisioning rejecting $gt operator injection in email (expects 400 VALIDATION_ERROR)',
       'NOSQL_INJECTION',
       async () => {
-        const res = await fetch(`${BASE_URL}/api/v1/auth/register`, {
+        const res = await fetch(`${BASE_URL}/api/v1/employees`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
           body: JSON.stringify({
             email: { $gt: '' },
-            password: 'HackerPassword123!',
+            temporaryPassword: 'HackerPassword123!',
             fullName: 'NoSQL Attacker',
+            globalRole: 'EMPLOYEE',
           }),
         });
         const body = await res.json();
@@ -336,7 +340,7 @@ async function runValidationSecurityTests() {
     console.log('\n--- Suite 2: Cross-Site Scripting (XSS) & Dangerous Protocol Protection ---');
 
     await testCase(
-      'Registration rejecting javascript: scheme in avatarUrl (expects 400 VALIDATION_ERROR)',
+      'Public registration blocked even with XSS payload (expects 403 PUBLIC_REGISTRATION_DISABLED)',
       'XSS_PROTOCOL_INJECTION',
       async () => {
         const res = await fetch(`${BASE_URL}/api/v1/auth/register`, {
@@ -350,23 +354,26 @@ async function runValidationSecurityTests() {
           }),
         });
         const body = await res.json();
-        assert.equal(res.status, 400);
-        assert.equal(body.error?.code, 'VALIDATION_ERROR');
+        assert.equal(res.status, 403);
+        assert.equal(body.error?.code, 'PUBLIC_REGISTRATION_DISABLED');
       }
     );
 
     await testCase(
-      'Registration rejecting data: scheme in avatarUrl (expects 400 VALIDATION_ERROR)',
+      'Employee provisioning rejecting invalid role string (expects 400 VALIDATION_ERROR)',
       'XSS_PROTOCOL_INJECTION',
       async () => {
-        const res = await fetch(`${BASE_URL}/api/v1/auth/register`, {
+        const res = await fetch(`${BASE_URL}/api/v1/employees`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
           body: JSON.stringify({
-            email: 'data-avatar@val-test.com',
-            password: 'ValidPassword123!',
-            fullName: 'Data Target',
-            avatarUrl: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+            email: 'bad-role@val-test.com',
+            temporaryPassword: 'ValidPassword123!',
+            fullName: 'Bad Role Target',
+            globalRole: 'SUPERUSER',
           }),
         });
         const body = await res.json();

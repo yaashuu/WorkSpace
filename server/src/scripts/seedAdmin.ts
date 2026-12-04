@@ -74,6 +74,7 @@ export const seedAdmin = async (): Promise<void> => {
       avatarUrl: null,
       globalRole: 'ADMIN',
       isActive: true,
+      mustChangePassword: false,
     });
 
     console.log('✅ Initial Organization Administrator created successfully.');

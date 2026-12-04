@@ -60,7 +60,7 @@ export interface DemoUserPersona {
   initials: string;
   email: string;
   roleTitle: string;
-  globalRole: 'ADMIN' | 'USER';
+  globalRole: 'ADMIN' | 'HR_MANAGER' | 'MANAGER' | 'EMPLOYEE';
   isPrimaryManager: boolean;
 }
 
@@ -74,7 +74,7 @@ export const DEMO_PERSONAS: DemoUserPersona[] = [
     initials: 'SC',
     email: 'pm.sarah@demo.workspace.com',
     roleTitle: 'Primary Project Manager (Apollo & Pulse)',
-    globalRole: 'USER',
+    globalRole: 'MANAGER',
     isPrimaryManager: true,
   },
   {
@@ -83,7 +83,7 @@ export const DEMO_PERSONAS: DemoUserPersona[] = [
     initials: 'MV',
     email: 'pm.marcus@demo.workspace.com',
     roleTitle: 'Primary Project Manager (Mobile)',
-    globalRole: 'USER',
+    globalRole: 'MANAGER',
     isPrimaryManager: true,
   },
   {
@@ -92,7 +92,7 @@ export const DEMO_PERSONAS: DemoUserPersona[] = [
     initials: 'AR',
     email: 'dev.alex@demo.workspace.com',
     roleTitle: 'Lead Backend Engineer',
-    globalRole: 'USER',
+    globalRole: 'EMPLOYEE',
     isPrimaryManager: false,
   },
   {

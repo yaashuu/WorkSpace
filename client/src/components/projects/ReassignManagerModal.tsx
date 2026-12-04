@@ -165,11 +165,11 @@ export const ReassignManagerModal: React.FC<ReassignManagerModalProps> = ({
           {isLoadingManagers ? (
             <div className="flex items-center gap-2 text-xs text-slate-500 py-2">
               <Spinner size="sm" />
-              <span>Loading eligible employees...</span>
+              <span>Loading eligible managers...</span>
             </div>
           ) : managers.length === 0 ? (
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
-              No other eligible employees found.
+              No other eligible managers found.
             </div>
           ) : (
             <select

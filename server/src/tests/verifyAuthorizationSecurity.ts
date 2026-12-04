@@ -130,7 +130,7 @@ async function runAuthorizationSecurityTests() {
       email: 'pma@authz-test.com',
       passwordHash,
       fullName: 'Authz Project Manager A',
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
 
@@ -138,7 +138,7 @@ async function runAuthorizationSecurityTests() {
       email: 'pmb@authz-test.com',
       passwordHash,
       fullName: 'Authz Project Manager B',
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
 
@@ -146,7 +146,7 @@ async function runAuthorizationSecurityTests() {
       email: 'empa@authz-test.com',
       passwordHash,
       fullName: 'Authz Employee A',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -154,7 +154,7 @@ async function runAuthorizationSecurityTests() {
       email: 'empa2@authz-test.com',
       passwordHash,
       fullName: 'Authz Employee A2',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -162,7 +162,7 @@ async function runAuthorizationSecurityTests() {
       email: 'empb@authz-test.com',
       passwordHash,
       fullName: 'Authz Employee B',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -170,7 +170,7 @@ async function runAuthorizationSecurityTests() {
       email: 'outsider@authz-test.com',
       passwordHash,
       fullName: 'Authz Outsider User',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -1015,7 +1015,7 @@ async function runAuthorizationSecurityTests() {
     console.log('\n--- Category F: Role Escalation & Token Tampering Testing ---');
 
     await testCase(
-      'Public registration payload attempting ADMIN self-promotion (expects USER role persisted)',
+      'Public registration payload attempting ADMIN self-promotion (expects 403 PUBLIC_REGISTRATION_DISABLED)',
       'ROLE_ESCALATION_REGISTRATION',
       async () => {
         const res = await fetch(`${BASE_URL}/api/v1/auth/register`, {
@@ -1030,11 +1030,11 @@ async function runAuthorizationSecurityTests() {
           }),
         });
         const body = await res.json();
-        assert.equal(res.status, 201);
-        assert.equal(body.data?.user?.globalRole, 'USER', 'Registration must hardcode USER role');
+        assert.equal(res.status, 403);
+        assert.equal(body.error?.code, 'PUBLIC_REGISTRATION_DISABLED');
 
         const savedUser = await User.findOne({ email: 'hacker-admin@authz-test.com' });
-        assert.equal(savedUser?.globalRole, 'USER', 'Database record must be USER');
+        assert.equal(savedUser, null, 'Public registration must not create any user');
       }
     );
 

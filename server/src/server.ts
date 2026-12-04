@@ -3,6 +3,10 @@ import app from './app';
 import { env } from './config/env';
 import { connectDatabase, disconnectDatabase } from './config/database';
 import { initSocketServer, getIO } from './sockets';
+import {
+  startAttendanceScheduler,
+  stopAttendanceScheduler,
+} from './services/attendanceService';
 
 const httpServer = http.createServer(app);
 const io = initSocketServer(httpServer);
@@ -14,7 +18,10 @@ const startServer = async () => {
     // 1. Establish database connection before accepting traffic
     await connectDatabase();
 
-    // 2. Start HTTP server (Express + Socket.IO)
+    // 2. Initialize attendance background scheduler
+    startAttendanceScheduler();
+
+    // 3. Start HTTP server (Express + Socket.IO)
     httpServer.listen(env.PORT, () => {
       console.log(`WorkSpace backend server running in ${env.NODE_ENV} mode on http://localhost:${env.PORT}`);
       console.log(`Health check available at http://localhost:${env.PORT}/api/v1/health`);
@@ -33,7 +40,8 @@ const shutdown = async (signal: string) => {
   isShuttingDown = true;
   console.log(`\nReceived ${signal}. Starting graceful shutdown...`);
 
-  // Close Socket.IO server connections
+  // Stop background schedulers & Socket.IO server connections
+  stopAttendanceScheduler();
   const ioInstance = getIO();
   if (ioInstance) {
     ioInstance.close();

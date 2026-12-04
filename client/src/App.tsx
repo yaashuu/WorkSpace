@@ -3,11 +3,19 @@ import { RouterProvider, useRouter, AppRoute } from './context/RouterContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
+import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { AppShell } from './components/layout/AppShell';
 import { NavigationItem } from './components/layout/Sidebar';
 import { DashboardPage } from './pages/DashboardPage';
+import { MyProfilePage } from './pages/MyProfilePage';
+import { EmployeesPage } from './pages/EmployeesPage';
+import { EmployeeDetailsPage } from './pages/EmployeeDetailsPage';
+import { TeamPage } from './pages/TeamPage';
+import { MyAttendancePage, MyAttendanceTab } from './pages/MyAttendancePage';
+import { TeamAttendancePage } from './pages/TeamAttendancePage';
+import { AttendanceAdminPage, AdminAttendanceTab } from './pages/AttendanceAdminPage';
+import { LeavePage, LeavePageTab } from './pages/LeavePage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectDetailsPage } from './pages/ProjectDetailsPage';
 import { TasksPage } from './pages/TasksPage';
@@ -28,19 +36,11 @@ function AppContent() {
   const { user, isLoading, isAuthenticated, logout, networkError } = useAuth();
   const { currentPath, navigate } = useRouter();
 
-  // Search Filter State (propagated across dashboard and header)
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Notifications State (Synchronized with Backend API and Socket.IO)
   const [notifications, setNotifications] = useState<NotificationResponse[]>([]);
-
-  // Toast Alerts State
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-
-  // Project Creation Modal State (Admin only)
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
 
-  // Interactive Toast Trigger Helper
   const triggerToast = (
     type: 'success' | 'info' | 'warning' | 'error',
     title: string,
@@ -54,14 +54,13 @@ function AppContent() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Socket.IO Real-Time Connection Lifecycle
+  // Socket.IO Real-Time Connection Lifecycle (blocked until password change is completed)
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && user && !user.mustChangePassword) {
       const token = getToken();
       if (token) {
         connectSocket(token);
 
-        // Real-time notification receiver
         const unsub = subscribeToNotification((incoming) => {
           setNotifications((prev) => {
             if (prev.some((n) => n._id === incoming._id)) return prev;
@@ -76,12 +75,13 @@ function AppContent() {
       }
     } else {
       disconnectSocket();
+      setNotifications([]);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user]);
 
-  // Initial Notifications Load from MongoDB
+  // Initial Notifications Load from MongoDB (blocked until password change is completed)
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !user || user.mustChangePassword) return;
     let isMounted = true;
     async function loadInitialNotifications() {
       try {
@@ -97,25 +97,39 @@ function AppContent() {
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user]);
+
+  const pathnameOnly = currentPath.split('?')[0] || '/';
+  const rawSearch = currentPath.includes('?') ? currentPath.split('?')[1] : window.location.search;
+  const queryParams = new URLSearchParams(rawSearch);
 
   // Route Synchronization & Protection
   useEffect(() => {
     if (isLoading) return;
 
     if (!isAuthenticated) {
-      // If unauthenticated user opens an invitation link, remember token across login
-      if (currentPath.startsWith('/invite')) {
-        const params = new URLSearchParams(window.location.search);
+      if (pathnameOnly.startsWith('/invite') || pathnameOnly.startsWith('/invitations/accept')) {
+        const params = new URLSearchParams(rawSearch);
         const inviteToken = params.get('token');
         if (inviteToken) {
           sessionStorage.setItem('workspace_pending_invite_token', inviteToken);
         }
         navigate('/login', { replace: true });
+      } else if (pathnameOnly === '/register') {
+        navigate('/login', { replace: true });
+      }
+    } else if (user?.mustChangePassword) {
+      // Mandatory first-login password change gate
+      if (pathnameOnly !== '/change-password') {
+        navigate('/change-password', { replace: true });
       }
     } else {
-      // Authenticated users accessing auth forms or landing page are redirected to /dashboard or pending invite
-      if (currentPath === '/login' || currentPath === '/register' || currentPath === '/') {
+      if (
+        pathnameOnly === '/login' ||
+        pathnameOnly === '/register' ||
+        pathnameOnly === '/change-password' ||
+        pathnameOnly === '/'
+      ) {
         const pendingToken = sessionStorage.getItem('workspace_pending_invite_token');
         if (pendingToken) {
           navigate(`/invite?token=${pendingToken}`, { replace: true });
@@ -124,10 +138,41 @@ function AppContent() {
         }
       }
     }
-  }, [isLoading, isAuthenticated, currentPath, navigate]);
+  }, [isLoading, isAuthenticated, user, pathnameOnly, rawSearch, navigate]);
 
-  // Derive active navigation item from currentPath
   const getActiveNavFromPath = (path: string): NavigationItem => {
+    if (path.startsWith('/profile')) return 'profile';
+    if (path.startsWith('/employees')) return 'employees';
+    if (path.startsWith('/team-attendance')) return 'team-attendance';
+    if (path.startsWith('/my-attendance')) {
+      const tab = queryParams.get('tab');
+      if (tab === 'history') return 'my-attendance-history';
+      if (tab === 'corrections') return 'my-corrections';
+      return 'my-attendance';
+    }
+    if (path.startsWith('/attendance')) {
+      const tab = queryParams.get('tab');
+      if (tab === 'records') return 'attendance-records';
+      if (tab === 'corrections') return 'attendance-corrections';
+      if (tab === 'reports') return 'attendance-reports';
+      if (tab === 'settings') return 'attendance-settings';
+      if (tab === 'holidays') return 'attendance-holidays';
+      return 'attendance-dashboard';
+    }
+    if (path.startsWith('/leave')) {
+      const tab = queryParams.get('tab');
+      if (
+        tab === 'manage-leave' &&
+        (user?.globalRole === 'ADMIN' || user?.globalRole === 'HR_MANAGER')
+      ) {
+        return 'leave-management';
+      }
+      if (tab === 'team-leave' && user?.globalRole === 'MANAGER') {
+        return 'leave-team';
+      }
+      return user?.globalRole === 'ADMIN' ? 'leave-management' : 'leave-my';
+    }
+    if (path.startsWith('/team')) return 'team';
     if (path.startsWith('/projects') || path.startsWith('/invite')) {
       return 'projects';
     }
@@ -138,35 +183,108 @@ function AppContent() {
     return 'dashboard';
   };
 
-  const activeNav = getActiveNavFromPath(currentPath);
+  const activeNav = getActiveNavFromPath(pathnameOnly);
 
   const handleSelectNav = (item: NavigationItem) => {
-    const targetRoute: AppRoute = `/${item}` as AppRoute;
-    navigate(targetRoute);
+    switch (item) {
+      case 'attendance-dashboard':
+        navigate('/attendance');
+        return;
+      case 'attendance-records':
+        navigate('/attendance?tab=records');
+        return;
+      case 'attendance-corrections':
+        navigate('/attendance?tab=corrections');
+        return;
+      case 'attendance-reports':
+        navigate('/attendance?tab=reports');
+        return;
+      case 'attendance-settings':
+        navigate('/attendance?tab=settings');
+        return;
+      case 'attendance-holidays':
+        navigate('/attendance?tab=holidays');
+        return;
+      case 'my-attendance':
+        navigate('/my-attendance');
+        return;
+      case 'my-attendance-history':
+        navigate('/my-attendance?tab=history');
+        return;
+      case 'my-corrections':
+        navigate('/my-attendance?tab=corrections');
+        return;
+      case 'leave-management':
+        navigate('/leave?tab=manage-leave');
+        return;
+      case 'leave-team':
+        navigate('/leave?tab=team-leave');
+        return;
+      case 'leave-my':
+        navigate('/leave?tab=my-leave');
+        return;
+      default: {
+        const targetRoute: AppRoute = `/${item}` as AppRoute;
+        navigate(targetRoute);
+      }
+    }
   };
 
-  // Route analysis: Project Details (/projects/:id) or Invitation Acceptance (/invite)
-  const isProjectDetailsRoute = currentPath.startsWith('/projects/') && currentPath.length > 10;
+  const isProjectDetailsRoute = pathnameOnly.startsWith('/projects/') && pathnameOnly.length > 10;
   const currentProjectId = isProjectDetailsRoute
-    ? currentPath.replace('/projects/', '').split('/')[0].split('?')[0]
+    ? pathnameOnly.replace('/projects/', '').split('/')[0]
     : null;
-  const queryParams = new URLSearchParams(window.location.search);
+  const isEmployeeDetailsRoute = pathnameOnly.startsWith('/employees/') && pathnameOnly.length > 11;
+  const currentEmployeeId = isEmployeeDetailsRoute
+    ? pathnameOnly.replace('/employees/', '').split('/')[0]
+    : null;
   const currentTaskId = queryParams.get('taskId');
-  const currentTab = (queryParams.get('tab') as any) || (currentTaskId ? 'KANBAN' : 'OVERVIEW');
-  const isInviteRoute = currentPath.startsWith('/invite');
+  const rawTabParam = queryParams.get('tab')?.toUpperCase();
+  const currentTab: 'OVERVIEW' | 'KANBAN' | 'MEMBERS' | 'REQUESTS' =
+    rawTabParam === 'KANBAN' || rawTabParam === 'MEMBERS' || rawTabParam === 'REQUESTS'
+      ? rawTabParam
+      : currentTaskId
+      ? 'KANBAN'
+      : pathnameOnly.endsWith('/join-requests')
+      ? 'REQUESTS'
+      : 'OVERVIEW';
+  const isInviteRoute =
+    pathnameOnly === '/invite' || pathnameOnly.startsWith('/invitations/accept');
 
-  // Check if current authenticated route is a recognized application path
+  const isEmployeesAllowed =
+    user?.globalRole === 'ADMIN' ||
+    user?.globalRole === 'HR_MANAGER' ||
+    user?.globalRole === 'MANAGER';
+  const isTeamAllowed =
+    user?.globalRole === 'MANAGER' || user?.globalRole === 'ADMIN';
+  const isAdminAttendanceAllowed =
+    user?.globalRole === 'ADMIN' || user?.globalRole === 'HR_MANAGER';
+  const isTeamAttendanceAllowed =
+    user?.globalRole === 'MANAGER' || user?.globalRole === 'ADMIN';
+  const isMyAttendanceAllowed =
+    user?.globalRole === 'EMPLOYEE' ||
+    user?.globalRole === 'MANAGER' ||
+    user?.globalRole === 'HR_MANAGER';
+
   const isKnownRoute =
     isInviteRoute ||
-    (isProjectDetailsRoute && !!currentProjectId) ||
-    currentPath === '/dashboard' ||
-    currentPath === '/projects' ||
-    currentPath === '/tasks' ||
-    currentPath === '/chat' ||
-    currentPath === '/notifications' ||
-    currentPath === '/activity';
+    (isProjectDetailsRoute && !!currentProjectId && user?.globalRole !== 'HR_MANAGER') ||
+    (isEmployeeDetailsRoute && !!currentEmployeeId) ||
+    pathnameOnly === '/dashboard' ||
+    pathnameOnly === '/profile' ||
+    (pathnameOnly === '/employees' && isEmployeesAllowed) ||
+    (pathnameOnly === '/team' && isTeamAllowed) ||
+    (pathnameOnly === '/attendance' && isAdminAttendanceAllowed) ||
+    (pathnameOnly === '/team-attendance' && isTeamAttendanceAllowed) ||
+    (pathnameOnly === '/my-attendance' && isMyAttendanceAllowed) ||
+    pathnameOnly === '/leave' ||
+    (pathnameOnly === '/projects' && user?.globalRole !== 'HR_MANAGER') ||
+    (pathnameOnly === '/tasks' && user?.globalRole !== 'HR_MANAGER') ||
+    (pathnameOnly === '/chat' && user?.globalRole !== 'HR_MANAGER') ||
+    pathnameOnly === '/notifications' ||
+    (pathnameOnly === '/activity' && user?.globalRole !== 'HR_MANAGER');
 
-  // 1. Loading State (Full Screen Branded Screen)
+  // 1. Loading State
   if (isLoading) {
     return (
       <div className="min-h-screen w-full flex flex-col items-center justify-center bg-slate-50 font-sans">
@@ -182,7 +300,7 @@ function AppContent() {
     );
   }
 
-  // 2. Unauthenticated State (Public Routes & Landing Page)
+  // 2. Unauthenticated State
   if (!isAuthenticated || !user) {
     if (currentPath === '/') {
       return (
@@ -192,15 +310,7 @@ function AppContent() {
         </>
       );
     }
-    if (currentPath === '/register') {
-      return (
-        <>
-          <ToastContainer toasts={toasts} onDismiss={handleDismissToast} />
-          <RegisterPage onTriggerToast={triggerToast} />
-        </>
-      );
-    }
-    if (currentPath === '/login') {
+    if (currentPath === '/login' || currentPath === '/register') {
       return (
         <>
           <ToastContainer toasts={toasts} onDismiss={handleDismissToast} />
@@ -216,7 +326,17 @@ function AppContent() {
     );
   }
 
-  // 3. Authenticated State: Handlers
+  // 3. Mandatory Password Change Gate
+  if (user.mustChangePassword) {
+    return (
+      <>
+        <ToastContainer toasts={toasts} onDismiss={handleDismissToast} />
+        <ChangePasswordPage onTriggerToast={triggerToast} />
+      </>
+    );
+  }
+
+  // 4. Authenticated State: Handlers
   const handleMarkNotificationRead = async (id: string) => {
     try {
       await notificationApi.markAsRead(id);
@@ -240,6 +360,15 @@ function AppContent() {
 
   const handleNavigateToLink = (link: string) => {
     if (!link) return;
+    if (link.startsWith('/invitations/accept')) {
+      navigate(`/invite${link.slice('/invitations/accept'.length)}` as AppRoute);
+      return;
+    }
+    if (link.includes('/join-requests')) {
+      const projPart = link.replace('/projects/', '').split('/')[0];
+      navigate(`/projects/${projPart}?tab=REQUESTS` as AppRoute);
+      return;
+    }
     if (link.includes('/tasks/')) {
       const parts = link.split('/tasks/');
       const projPart = parts[0].replace('/projects/', '');
@@ -266,7 +395,6 @@ function AppContent() {
     <>
       <ToastContainer toasts={toasts} onDismiss={handleDismissToast} />
 
-      {/* Network Warning Banner if server is unreachable */}
       {networkError && (
         <div className="bg-amber-500 text-white text-xs px-4 py-2 flex items-center justify-center gap-2 select-none shadow-sm z-50">
           <WifiOff className="w-4 h-4 shrink-0" />
@@ -284,6 +412,9 @@ function AppContent() {
         onLogout={() => {
           disconnectSocket();
           logout();
+          setNotifications([]);
+          setSearchQuery('');
+          setIsNewProjectModalOpen(false);
           triggerToast('info', 'Signed Out', 'Your session has been securely ended.');
           navigate('/login', { replace: true });
         }}
@@ -297,10 +428,8 @@ function AppContent() {
         onTriggerToast={triggerToast}
       >
         {!isKnownRoute ? (
-          /* View: 404 Route Not Found */
           <NotFoundPage />
         ) : isInviteRoute ? (
-          /* View: Invitation Acceptance Route (/invite?token=...) */
           <InviteAcceptancePage
             currentUser={user}
             onNavigateToProject={(projId) => navigate(`/projects/${projId}`)}
@@ -308,7 +437,6 @@ function AppContent() {
             onTriggerToast={triggerToast}
           />
         ) : isProjectDetailsRoute && currentProjectId ? (
-          /* View: Detailed Project View (/projects/:id) */
           <ProjectDetailsPage
             projectId={currentProjectId}
             currentUser={user}
@@ -318,8 +446,62 @@ function AppContent() {
             onNavigateToChat={(projId) => navigate(`/chat?projectId=${projId}`)}
             onTriggerToast={triggerToast}
           />
+        ) : isEmployeeDetailsRoute && currentEmployeeId ? (
+          <EmployeeDetailsPage
+            employeeId={currentEmployeeId}
+            currentUser={user}
+            onBack={() => {
+              if (isEmployeesAllowed) {
+                navigate('/employees');
+              } else if (isTeamAllowed) {
+                navigate('/team');
+              } else {
+                navigate('/dashboard');
+              }
+            }}
+            onNavigateToEmployee={(empId) => navigate(`/employees/${empId}`)}
+            onNavigateToProject={(projId) => navigate(`/projects/${projId}`)}
+            onNavigateToMyProfile={() => navigate('/profile')}
+            onTriggerToast={triggerToast}
+          />
+        ) : activeNav === 'profile' ? (
+          <MyProfilePage
+            onNavigateToProject={(projId) => navigate(`/projects/${projId}`)}
+            onTriggerToast={triggerToast}
+          />
+        ) : activeNav === 'employees' && isEmployeesAllowed ? (
+          <EmployeesPage
+            currentUser={user}
+            onSelectEmployee={(empId) => navigate(`/employees/${empId}`)}
+            onTriggerToast={triggerToast}
+          />
+        ) : activeNav === 'team' && isTeamAllowed ? (
+          <TeamPage onSelectEmployee={(empId) => navigate(`/employees/${empId}`)} />
+        ) : pathnameOnly === '/attendance' && isAdminAttendanceAllowed ? (
+          <AttendanceAdminPage
+            initialTab={(queryParams.get('tab') as AdminAttendanceTab) || 'overview'}
+            onTabChange={(tab) =>
+              navigate(tab === 'overview' ? '/attendance' : `/attendance?tab=${tab}`)
+            }
+            onTriggerToast={triggerToast}
+          />
+        ) : pathnameOnly === '/team-attendance' && isTeamAttendanceAllowed ? (
+          <TeamAttendancePage />
+        ) : pathnameOnly === '/my-attendance' && isMyAttendanceAllowed ? (
+          <MyAttendancePage
+            initialTab={(queryParams.get('tab') as MyAttendanceTab) || 'today'}
+            onTabChange={(tab) =>
+              navigate(tab === 'today' ? '/my-attendance' : `/my-attendance?tab=${tab}`)
+            }
+            onTriggerToast={triggerToast}
+          />
+        ) : pathnameOnly === '/leave' ? (
+          <LeavePage
+            initialTab={(queryParams.get('tab') as LeavePageTab) || undefined}
+            onTabChange={(tab) => navigate(`/leave?tab=${tab}`)}
+            onTriggerToast={triggerToast}
+          />
         ) : activeNav === 'projects' ? (
-          /* View: Real Backend Projects Directory (/projects) */
           <ProjectsPage
             currentUser={user}
             onOpenNewProjectModal={handleOpenNewProject}
@@ -327,7 +509,6 @@ function AppContent() {
             onTriggerToast={triggerToast}
           />
         ) : activeNav === 'dashboard' ? (
-          /* View 1: Executive Operations Dashboard */
           <DashboardPage
             currentUser={user}
             searchQuery={searchQuery}
@@ -335,6 +516,9 @@ function AppContent() {
             onNavigateToProjects={() => handleSelectNav('projects')}
             onNavigateToTasks={() => handleSelectNav('tasks')}
             onNavigateToActivity={() => handleSelectNav('activity')}
+            onNavigateToEmployees={() => handleSelectNav('employees')}
+            onNavigateToTeam={() => handleSelectNav('team')}
+            onNavigateToLeave={() => handleSelectNav(user.globalRole === 'ADMIN' ? 'leave-management' : 'leave-my')}
             onNavigateToProject={(projId) => navigate(`/projects/${projId}`)}
             onNavigateToTask={(projId, taskId) =>
               navigate(`/projects/${projId}?tab=kanban&taskId=${taskId}`)
@@ -343,7 +527,6 @@ function AppContent() {
             onTriggerToast={triggerToast}
           />
         ) : activeNav === 'tasks' ? (
-          /* View 2: Live Kanban Tasks View */
           <TasksPage
             currentUser={user}
             initialProjectId={queryParams.get('projectId')}
@@ -352,7 +535,6 @@ function AppContent() {
             onTriggerToast={triggerToast}
           />
         ) : activeNav === 'chat' ? (
-          /* View 5: Real-time Socket.IO Team Chat */
           <ChatPage
             currentUser={user}
             initialProjectId={queryParams.get('projectId')}
@@ -360,7 +542,6 @@ function AppContent() {
             onTriggerToast={triggerToast}
           />
         ) : activeNav === 'notifications' ? (
-          /* View 6: Live Notification Center */
           <NotificationsPage
             onNavigateToLink={handleNavigateToLink}
             onTriggerToast={triggerToast}
@@ -372,7 +553,6 @@ function AppContent() {
             }}
           />
         ) : activeNav === 'activity' ? (
-          /* View 7: Activity History Audit Stream */
           <ActivityPage
             initialProjectId={queryParams.get('projectId')}
             onTriggerToast={triggerToast}
@@ -380,7 +560,6 @@ function AppContent() {
         ) : null}
       </AppShell>
 
-      {/* Real Backend Project Creation Modal (Organization Administrator exclusive) */}
       {user.globalRole === 'ADMIN' && (
         <CreateProjectModal
           isOpen={isNewProjectModalOpen}

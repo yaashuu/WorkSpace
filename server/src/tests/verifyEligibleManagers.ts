@@ -28,16 +28,11 @@ const runTests = async () => {
   });
 
   try {
-    // Safety guard assertion before any cleanup or mutations
     assertTestDatabaseConnection();
 
-    // ------------------------------------------------------------------------
-    // Setup Isolated Test Users
-    // ------------------------------------------------------------------------
     const testDomain = 'eligible-mgr-test.com';
     const pwdHash = await hashPassword('TestPass123!');
 
-    // Cleanup any lingering records from previous test runs (strictly scoped)
     await User.deleteMany({ email: new RegExp(`@${testDomain}$`) });
 
     // 1. Test Admin
@@ -55,36 +50,54 @@ const runTests = async () => {
       globalRole: 'ADMIN',
     });
 
-    // 2. Test Regular Employee User (Active)
+    // 2. Test Active Manager (Eligible)
+    const testManager = await User.create({
+      email: `manager@${testDomain}`,
+      fullName: 'Active Test Manager',
+      passwordHash: pwdHash,
+      avatarUrl: 'https://images.example.com/mgr.png',
+      globalRole: 'MANAGER',
+      isActive: true,
+    });
+
+    // 3. Test Regular Employee (Not eligible as Primary PM)
     const testEmployee = await User.create({
       email: `employee@${testDomain}`,
       fullName: 'Active Test Employee',
       passwordHash: pwdHash,
       avatarUrl: 'https://images.example.com/emp.png',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const employeeToken = signToken({
       userId: testEmployee._id.toString(),
       email: testEmployee.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
 
-    // 3. Test Inactive User
-    const testInactive = await User.create({
-      email: `inactive@${testDomain}`,
-      fullName: 'Deactivated User',
+    // 4. Test HR Manager (Not eligible as Primary PM)
+    const testHrManager = await User.create({
+      email: `hr@${testDomain}`,
+      fullName: 'Active HR Manager',
       passwordHash: pwdHash,
       avatarUrl: null,
-      globalRole: 'USER',
+      globalRole: 'HR_MANAGER',
+      isActive: true,
+    });
+
+    // 5. Test Inactive Manager (Not eligible)
+    const testInactiveManager = await User.create({
+      email: `inactive-mgr@${testDomain}`,
+      fullName: 'Deactivated Manager',
+      passwordHash: pwdHash,
+      avatarUrl: null,
+      globalRole: 'MANAGER',
       isActive: false,
     });
 
     let passedTests = 0;
 
-    // ------------------------------------------------------------------------
     // Test 1: Unauthenticated request is rejected with 401 UNAUTHORIZED
-    // ------------------------------------------------------------------------
     {
       const res = await fetch(`${BASE_URL}/users/eligible-managers`);
       const body = await res.json();
@@ -96,9 +109,7 @@ const runTests = async () => {
       console.log('✔ Test 1: Unauthenticated request cleanly rejected (401 UNAUTHORIZED).');
     }
 
-    // ------------------------------------------------------------------------
     // Test 2: Invalid / Malformed token is rejected with 401
-    // ------------------------------------------------------------------------
     {
       const res = await fetch(`${BASE_URL}/users/eligible-managers`, {
         headers: { Authorization: 'Bearer invalid.token.payload' },
@@ -111,9 +122,7 @@ const runTests = async () => {
       console.log('✔ Test 2: Invalid token cleanly rejected (401).');
     }
 
-    // ------------------------------------------------------------------------
-    // Test 3: Non-admin user (Regular Employee) is rejected with 403 FORBIDDEN
-    // ------------------------------------------------------------------------
+    // Test 3: Non-admin user (Employee) is rejected with 403 FORBIDDEN
     {
       const res = await fetch(`${BASE_URL}/users/eligible-managers`, {
         headers: { Authorization: `Bearer ${employeeToken}` },
@@ -127,9 +136,7 @@ const runTests = async () => {
       console.log('✔ Test 3: Non-admin user rejected with 403 FORBIDDEN.');
     }
 
-    // ------------------------------------------------------------------------
     // Test 4: Administrator can retrieve eligible managers (200 OK)
-    // ------------------------------------------------------------------------
     let managersList: any[] = [];
     {
       const res = await fetch(`${BASE_URL}/users/eligible-managers`, {
@@ -148,37 +155,36 @@ const runTests = async () => {
       console.log(`✔ Test 4: Administrator retrieved ${body.data.total} eligible managers (200 OK).`);
     }
 
-    // ------------------------------------------------------------------------
-    // Test 5: Inactive or ineligible accounts are strictly excluded
-    // ------------------------------------------------------------------------
+    // Test 5: Only active MANAGER accounts are returned; EMPLOYEE, HR_MANAGER, ADMIN, inactive excluded
     {
       const returnedEmails = managersList.map((m: any) => m.email);
 
-      // Active employee must be present
       assert.ok(
-        returnedEmails.includes(testEmployee.email),
-        `Expected active employee ${testEmployee.email} to be in eligible list`
+        returnedEmails.includes(testManager.email),
+        `Expected active MANAGER ${testManager.email} to be in eligible list`
       );
-
-      // Inactive user must NOT be present
       assert.ok(
-        !returnedEmails.includes(testInactive.email),
-        `Inactive user ${testInactive.email} must NOT be in eligible list`
+        !returnedEmails.includes(testEmployee.email),
+        `EMPLOYEE ${testEmployee.email} must NOT be in eligible managers list`
       );
-
-      // Administrator must NOT be in eligible managers list
+      assert.ok(
+        !returnedEmails.includes(testHrManager.email),
+        `HR_MANAGER ${testHrManager.email} must NOT be in eligible managers list`
+      );
+      assert.ok(
+        !returnedEmails.includes(testInactiveManager.email),
+        `Inactive MANAGER ${testInactiveManager.email} must NOT be in eligible list`
+      );
       assert.ok(
         !returnedEmails.includes(testAdmin.email),
         `Administrator ${testAdmin.email} must NOT be in eligible managers list`
       );
 
       passedTests++;
-      console.log('✔ Test 5: Inactive users and administrators strictly excluded from eligible managers.');
+      console.log('✔ Test 5: Only active MANAGER accounts returned; EMPLOYEE, HR_MANAGER, ADMIN, and inactive excluded.');
     }
 
-    // ------------------------------------------------------------------------
     // Test 6: Sensitive fields are NOT exposed in API response
-    // ------------------------------------------------------------------------
     {
       for (const m of managersList) {
         assert.equal(m.passwordHash, undefined, 'passwordHash must never be exposed');
@@ -195,9 +201,6 @@ const runTests = async () => {
       console.log('✔ Test 6: Response payload strictly sanitized (no password hashes or sensitive internal fields).');
     }
 
-    // ------------------------------------------------------------------------
-    // Cleanup Test Records (safely in test database)
-    // ------------------------------------------------------------------------
     assertTestDatabaseConnection();
     await User.deleteMany({ email: new RegExp(`@${testDomain}$`) });
 

@@ -161,6 +161,17 @@ export const getAdminPmConversation = async (
         throw new AppError('Manager account not found or inactive', 404, 'MANAGER_NOT_FOUND');
       }
 
+      if (pmUser.globalRole !== 'MANAGER') {
+        const isAssignedPm = await Project.exists({ primaryManagerId: pmUser._id });
+        if (!isAssignedPm) {
+          throw new AppError(
+            'Direct messaging is restricted to project managers',
+            400,
+            'INVALID_MANAGER'
+          );
+        }
+      }
+
       let conversation = await Conversation.findOne({
         type: 'ADMIN_PM_DM',
         projectId: null,

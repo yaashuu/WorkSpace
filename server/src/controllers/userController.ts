@@ -10,8 +10,8 @@ export interface EligibleManagerResponse {
 
 /**
  * GET /api/v1/users/eligible-managers
- * Admin-only endpoint returning active standard user accounts eligible for Primary Project Manager designation.
- * Strictly excludes inactive accounts, administrator accounts, password hashes, and sensitive internal fields.
+ * Admin-only endpoint returning active MANAGER accounts eligible for Primary Project Manager designation.
+ * Strictly excludes inactive accounts, non-MANAGER accounts, password hashes, and sensitive internal fields.
  */
 export const getEligibleManagers = async (
   _req: Request,
@@ -19,9 +19,9 @@ export const getEligibleManagers = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    // Spec 3.1 & 3.2: Only active user accounts with globalRole 'USER' are eligible for Primary PM roles.
+    // Only active user accounts with globalRole 'MANAGER' are eligible for Primary PM roles.
     const eligibleUsers = await User.find({
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     })
       .select('_id fullName email avatarUrl')

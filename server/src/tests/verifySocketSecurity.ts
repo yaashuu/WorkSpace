@@ -105,7 +105,7 @@ async function runSocketSecurityTests() {
       email: 'pm@sock-test.com',
       passwordHash,
       fullName: 'Socket Project Manager',
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
 
@@ -113,7 +113,7 @@ async function runSocketSecurityTests() {
       email: 'member@sock-test.com',
       passwordHash,
       fullName: 'Socket Active Member',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -121,7 +121,7 @@ async function runSocketSecurityTests() {
       email: 'outsider@sock-test.com',
       passwordHash,
       fullName: 'Socket Outsider User',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -129,7 +129,7 @@ async function runSocketSecurityTests() {
       email: 'inactive@sock-test.com',
       passwordHash,
       fullName: 'Socket Inactive User',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: false,
     });
 
@@ -285,7 +285,7 @@ async function runSocketSecurityTests() {
       'SOCKET_AUTH',
       async () => {
         const expiredToken = jwt.sign(
-          { userId: memberUser._id.toString(), email: memberUser.email, globalRole: 'USER' },
+          { userId: memberUser._id.toString(), email: memberUser.email, globalRole: 'EMPLOYEE' },
           process.env.JWT_SECRET || 'fallback-secret-for-testing-only-1234',
           { expiresIn: '-1s' }
         );
@@ -317,7 +317,7 @@ async function runSocketSecurityTests() {
       'SOCKET_AUTH',
       async () => {
         const rogueToken = jwt.sign(
-          { userId: memberUser._id.toString(), email: memberUser.email, globalRole: 'USER' },
+          { userId: memberUser._id.toString(), email: memberUser.email, globalRole: 'EMPLOYEE' },
           'wrong-signature-key-00000000000000000'
         );
 
@@ -630,7 +630,7 @@ async function runSocketSecurityTests() {
           email: 'deact@sock-test.com',
           passwordHash,
           fullName: 'Deactivation Target',
-          globalRole: 'USER',
+          globalRole: 'EMPLOYEE',
           isActive: true,
         });
         const deactToken = signToken({

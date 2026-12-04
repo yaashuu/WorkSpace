@@ -43,8 +43,40 @@ export const AppShell: React.FC<AppShellProps> = ({
     switch (nav) {
       case 'dashboard':
         return 'Operations Dashboard';
+      case 'profile':
+        return 'My Profile';
+      case 'employees':
+        return currentUser.globalRole === 'MANAGER' ? 'Team Directory' : 'Employee Directory';
+      case 'team':
+        return 'My Team Overview';
+      case 'attendance-dashboard':
+        return 'Attendance Dashboard';
+      case 'attendance-records':
+        return 'Attendance Records';
+      case 'attendance-corrections':
+        return 'Correction Requests';
+      case 'attendance-reports':
+        return 'Attendance Reports';
+      case 'attendance-settings':
+        return 'Attendance Settings';
+      case 'attendance-holidays':
+        return 'Company Holidays';
+      case 'team-attendance':
+        return 'Direct Reports Attendance';
+      case 'my-attendance':
+        return 'My Attendance';
+      case 'my-attendance-history':
+        return 'My Attendance History';
+      case 'my-corrections':
+        return 'My Correction Requests';
+      case 'leave-management':
+        return 'Leave Management';
+      case 'leave-team':
+        return 'Direct Reports Leave';
+      case 'leave-my':
+        return 'My Leave';
       case 'projects':
-        return 'Projects Directory';
+        return currentUser.globalRole === 'ADMIN' ? 'Projects Directory' : 'My Projects';
       case 'tasks':
         return 'Kanban Workflows';
       case 'chat':
@@ -67,7 +99,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           onSelect={onSelectNav}
           onOpenNewProjectModal={onOpenNewProjectModal}
           unreadCount={unreadCount}
-          isAdmin={currentUser.globalRole === 'ADMIN'}
+          globalRole={currentUser.globalRole}
         />
       </div>
 
@@ -90,7 +122,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 setIsMobileSidebarOpen(false);
               }}
               unreadCount={unreadCount}
-              isAdmin={currentUser.globalRole === 'ADMIN'}
+              globalRole={currentUser.globalRole}
             />
           </div>
         </div>
@@ -108,6 +140,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           onMarkAllNotificationsRead={onMarkAllNotificationsRead}
           onNavigateToLink={onNavigateToLink}
           onViewAllNotifications={onViewAllNotifications}
+          onOpenProfile={() => onSelectNav('profile')}
           searchQuery={searchQuery}
           onSearchChange={onSearchChange}
           onTriggerToast={onTriggerToast}

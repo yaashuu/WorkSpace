@@ -99,52 +99,52 @@ async function runTests() {
       email: 'pm@phase4-test.com',
       fullName: 'Project Manager',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
     const pmToken = signToken({
       userId: pmUser._id.toString(),
       email: pmUser.email,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
     });
 
     const emp1 = await User.create({
       email: 'emp1@phase4-test.com',
       fullName: 'Employee One',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const emp1Token = signToken({
       userId: emp1._id.toString(),
       email: emp1.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
 
     const emp2 = await User.create({
       email: 'emp2@phase4-test.com',
       fullName: 'Employee Two',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const emp2Token = signToken({
       userId: emp2._id.toString(),
       email: emp2.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
 
     const emp3 = await User.create({
       email: 'emp3@phase4-test.com',
       fullName: 'Employee Three',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const emp3Token = signToken({
       userId: emp3._id.toString(),
       email: emp3.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
 
     // 3. Seed Projects

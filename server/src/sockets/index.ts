@@ -62,8 +62,14 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
 
       // Verify user from database to prevent stale token claims
       const user = await User.findById(decoded.userId);
-      if (!user || !user.isActive) {
-        return next(new Error('Authentication error: User account inactive or not found'));
+      if (!user || !user.isActive || user.mustChangePassword) {
+        return next(
+          new Error(
+            user?.mustChangePassword
+              ? 'Authentication error: Password change required'
+              : 'Authentication error: User account inactive or not found'
+          )
+        );
       }
 
       socket.data.user = user;
@@ -91,9 +97,9 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
     socket.on('join:project', async (data: { projectId: string }, callback?: (res: any) => void) => {
       try {
         const freshUser = await User.findById(user._id);
-        if (!freshUser || !freshUser.isActive) {
-          socket.emit('error', { code: 'FORBIDDEN', message: 'User account inactive or not found' });
-          if (callback) callback({ success: false, error: 'User account inactive or not found' });
+        if (!freshUser || !freshUser.isActive || freshUser.mustChangePassword) {
+          socket.emit('error', { code: 'FORBIDDEN', message: 'User account inactive or password change required' });
+          if (callback) callback({ success: false, error: 'User account inactive or password change required' });
           socket.disconnect(true);
           return;
         }
@@ -114,7 +120,7 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
 
         // Authorization: Admin, Primary PM, or Active Member
         let isAuthorized = false;
-        if (user.globalRole === 'ADMIN' || project.primaryManagerId.equals(user._id)) {
+        if (freshUser.globalRole === 'ADMIN' || project.primaryManagerId.equals(freshUser._id)) {
           isAuthorized = true;
         } else {
           const membership = await ProjectMembership.exists({
@@ -157,9 +163,9 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
       async (data: { conversationId: string }, callback?: (res: any) => void) => {
         try {
           const freshUser = await User.findById(user._id);
-          if (!freshUser || !freshUser.isActive) {
-            socket.emit('error', { code: 'FORBIDDEN', message: 'User account inactive or not found' });
-            if (callback) callback({ success: false, error: 'User account inactive or not found' });
+          if (!freshUser || !freshUser.isActive || freshUser.mustChangePassword) {
+            socket.emit('error', { code: 'FORBIDDEN', message: 'User account inactive or password change required' });
+            if (callback) callback({ success: false, error: 'User account inactive or password change required' });
             socket.disconnect(true);
             return;
           }
@@ -183,7 +189,7 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
           if (conversation.type === 'PROJECT_GROUP') {
             const project = await Project.findById(conversation.projectId);
             if (project && project.status !== 'ARCHIVED') {
-              if (user.globalRole === 'ADMIN' || project.primaryManagerId.equals(user._id)) {
+              if (freshUser.globalRole === 'ADMIN' || project.primaryManagerId.equals(freshUser._id)) {
                 isAuthorized = true;
               } else {
                 const membership = await ProjectMembership.exists({
@@ -232,9 +238,9 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
       async (data: { conversationId: string; content: string }, callback?: (res: any) => void) => {
         try {
           const freshUser = await User.findById(user._id);
-          if (!freshUser || !freshUser.isActive) {
-            socket.emit('error', { code: 'FORBIDDEN', message: 'User account inactive or not found' });
-            if (callback) callback({ success: false, error: 'User account inactive or not found' });
+          if (!freshUser || !freshUser.isActive || freshUser.mustChangePassword) {
+            socket.emit('error', { code: 'FORBIDDEN', message: 'User account inactive or password change required' });
+            if (callback) callback({ success: false, error: 'User account inactive or password change required' });
             socket.disconnect(true);
             return;
           }
@@ -264,7 +270,7 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
           if (conversation.type === 'PROJECT_GROUP') {
             const project = await Project.findById(conversation.projectId);
             if (project && project.status !== 'ARCHIVED') {
-              if (user.globalRole === 'ADMIN' || project.primaryManagerId.equals(user._id)) {
+              if (freshUser.globalRole === 'ADMIN' || project.primaryManagerId.equals(freshUser._id)) {
                 isAuthorized = true;
               } else {
                 const membership = await ProjectMembership.exists({
@@ -348,6 +354,23 @@ export const ejectUserFromRooms = (
     }
     socket.emit('project:evicted', { projectId, conversationId });
   }
+};
+
+/**
+ * Disconnects all active sockets for a deactivated user account so they cannot
+ * continue receiving broadcasts or interacting with rooms.
+ */
+export const disconnectUserSockets = (userId: string): void => {
+  const userSockets = userSocketsMap.get(userId);
+  if (!userSockets) return;
+
+  for (const socket of Array.from(userSockets)) {
+    socket.emit('account:deactivated', {
+      message: 'Your account has been deactivated.',
+    });
+    socket.disconnect(true);
+  }
+  userSocketsMap.delete(userId);
 };
 
 /**

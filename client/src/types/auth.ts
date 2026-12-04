@@ -1,4 +1,4 @@
-export type GlobalRole = 'ADMIN' | 'USER';
+export type GlobalRole = 'ADMIN' | 'HR_MANAGER' | 'MANAGER' | 'EMPLOYEE';
 
 export interface AuthUser {
   _id: string;
@@ -7,6 +7,7 @@ export interface AuthUser {
   avatarUrl: string | null;
   globalRole: GlobalRole;
   isActive: boolean;
+  mustChangePassword: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -16,11 +17,9 @@ export interface LoginCredentials {
   password: string;
 }
 
-export interface RegisterCredentials {
-  fullName: string;
-  email: string;
-  password: string;
-  avatarUrl?: string;
+export interface ChangePasswordInput {
+  currentPassword: string;
+  newPassword: string;
 }
 
 export interface AuthSuccessData {
@@ -37,6 +36,15 @@ export interface AuthApiResponse {
 export interface UserApiResponse {
   success: boolean;
   data: {
+    user: AuthUser;
+  };
+  timestamp: string;
+}
+
+export interface ChangePasswordApiResponse {
+  success: boolean;
+  data: {
+    message: string;
     user: AuthUser;
   };
   timestamp: string;

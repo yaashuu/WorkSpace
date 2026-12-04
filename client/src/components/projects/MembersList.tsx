@@ -163,9 +163,17 @@ export const MembersList: React.FC<MembersListProps> = ({
                           <ShieldCheck className="w-3 h-3 text-slate-500" />
                           Administrator
                         </Badge>
+                      ) : user.globalRole === 'HR_MANAGER' ? (
+                        <Badge variant="neutral" size="sm">
+                          HR Manager
+                        </Badge>
+                      ) : user.globalRole === 'MANAGER' ? (
+                        <Badge variant="neutral" size="sm">
+                          Manager
+                        </Badge>
                       ) : (
                         <Badge variant="default" size="sm">
-                          Team Member
+                          Employee
                         </Badge>
                       )}
                     </div>

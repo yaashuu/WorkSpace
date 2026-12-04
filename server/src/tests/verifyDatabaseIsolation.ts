@@ -225,7 +225,7 @@ async function runIsolationTests() {
     email: testEmail,
     fullName: 'Isolation Guard User',
     passwordHash: 'dummy_hash_for_test',
-    globalRole: 'USER',
+    globalRole: 'EMPLOYEE',
     isActive: true,
   });
   assert.ok(createdTestUser._id, 'Record should be created in workspace_test');

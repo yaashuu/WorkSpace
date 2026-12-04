@@ -1,10 +1,11 @@
 import jwt, { SignOptions } from 'jsonwebtoken';
 import { env } from '../config/env';
+import { GlobalRole } from '../models/User';
 
 export interface JwtPayload {
   userId: string;
   email: string;
-  globalRole: string;
+  globalRole: GlobalRole | string;
 }
 
 export const signToken = (payload: JwtPayload, options?: SignOptions): string => {

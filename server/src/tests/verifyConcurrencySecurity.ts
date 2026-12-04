@@ -126,7 +126,7 @@ async function runConcurrencyTests() {
       email: 'pm@concur-test.com',
       passwordHash,
       fullName: 'Concur Project Manager',
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
 
@@ -134,7 +134,7 @@ async function runConcurrencyTests() {
       email: 'membera@concur-test.com',
       passwordHash,
       fullName: 'Concur Member A',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -142,7 +142,7 @@ async function runConcurrencyTests() {
       email: 'memberb@concur-test.com',
       passwordHash,
       fullName: 'Concur Member B',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -150,7 +150,7 @@ async function runConcurrencyTests() {
       email: 'applicantA@concur-test.com',
       passwordHash,
       fullName: 'Concur Applicant A',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -158,7 +158,7 @@ async function runConcurrencyTests() {
       email: 'applicantB@concur-test.com',
       passwordHash,
       fullName: 'Concur Applicant B',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -166,7 +166,7 @@ async function runConcurrencyTests() {
       email: 'applicantC@concur-test.com',
       passwordHash,
       fullName: 'Concur Applicant C',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -174,7 +174,7 @@ async function runConcurrencyTests() {
       email: 'applicantD@concur-test.com',
       passwordHash,
       fullName: 'Concur Applicant D',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
 
@@ -489,28 +489,28 @@ async function runConcurrencyTests() {
             email: 'multi1@concur-test.com',
             passwordHash,
             fullName: 'Multi User 1',
-            globalRole: 'USER',
+            globalRole: 'EMPLOYEE',
             isActive: true,
           }),
           User.create({
             email: 'multi2@concur-test.com',
             passwordHash,
             fullName: 'Multi User 2',
-            globalRole: 'USER',
+            globalRole: 'EMPLOYEE',
             isActive: true,
           }),
           User.create({
             email: 'multi3@concur-test.com',
             passwordHash,
             fullName: 'Multi User 3',
-            globalRole: 'USER',
+            globalRole: 'EMPLOYEE',
             isActive: true,
           }),
           User.create({
             email: 'multi4@concur-test.com',
             passwordHash,
             fullName: 'Multi User 4',
-            globalRole: 'USER',
+            globalRole: 'EMPLOYEE',
             isActive: true,
           }),
         ]);
@@ -562,7 +562,7 @@ async function runConcurrencyTests() {
           email: 'sameuser-idemp@concur-test.com',
           passwordHash,
           fullName: 'Same User Idempotency',
-          globalRole: 'USER',
+          globalRole: 'EMPLOYEE',
           isActive: true,
         });
         const raceUserToken = signToken({
@@ -657,14 +657,14 @@ async function runConcurrencyTests() {
             email: 'legit1@concur-test.com',
             passwordHash,
             fullName: 'Legit User 1',
-            globalRole: 'USER',
+            globalRole: 'EMPLOYEE',
             isActive: true,
           }),
           User.create({
             email: 'legit2@concur-test.com',
             passwordHash,
             fullName: 'Legit User 2',
-            globalRole: 'USER',
+            globalRole: 'EMPLOYEE',
             isActive: true,
           }),
         ]);
@@ -898,7 +898,7 @@ async function runConcurrencyTests() {
           email: 'fail-mem@concur-test.com',
           passwordHash,
           fullName: 'Fail Mem User',
-          globalRole: 'USER',
+          globalRole: 'EMPLOYEE',
           isActive: true,
         });
         const failUserToken = signToken({
@@ -956,7 +956,7 @@ async function runConcurrencyTests() {
           email: 'fail-act@concur-test.com',
           passwordHash,
           fullName: 'Fail Act User',
-          globalRole: 'USER',
+          globalRole: 'EMPLOYEE',
           isActive: true,
         });
         const failUserToken = signToken({
@@ -1021,7 +1021,7 @@ async function runConcurrencyTests() {
           email: 'fail-conv@concur-test.com',
           passwordHash,
           fullName: 'Fail Conv User',
-          globalRole: 'USER',
+          globalRole: 'EMPLOYEE',
           isActive: true,
         });
         const failUserToken = signToken({
@@ -1091,14 +1091,14 @@ async function runConcurrencyTests() {
             email: 'fail-comp1@concur-test.com',
             passwordHash,
             fullName: 'Failing User Comp',
-            globalRole: 'USER',
+            globalRole: 'EMPLOYEE',
             isActive: true,
           }),
           User.create({
             email: 'legit-comp2@concur-test.com',
             passwordHash,
             fullName: 'Legit User Comp',
-            globalRole: 'USER',
+            globalRole: 'EMPLOYEE',
             isActive: true,
           }),
         ]);

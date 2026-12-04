@@ -40,6 +40,11 @@ export const envSchema = z.object({
     .int()
     .min(1)
     .default(10),
+  RATE_LIMIT_CHANGE_PASSWORD_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(10),
   RATE_LIMIT_REGISTER_MAX: z.coerce
     .number()
     .int()

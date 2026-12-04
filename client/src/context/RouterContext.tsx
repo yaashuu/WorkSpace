@@ -3,8 +3,19 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 export type AppRoute =
   | '/'
   | '/login'
-  | '/register'
+  | '/change-password'
   | '/dashboard'
+  | '/profile'
+  | '/employees'
+  | `/employees/${string}`
+  | '/team'
+  | '/attendance'
+  | `/attendance?${string}`
+  | '/my-attendance'
+  | `/my-attendance?${string}`
+  | '/team-attendance'
+  | '/leave'
+  | `/leave?${string}`
   | '/projects'
   | '/tasks'
   | '/chat'
@@ -20,13 +31,13 @@ const RouterContext = createContext<RouterContextType | undefined>(undefined);
 
 export const RouterProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentPath, setCurrentPath] = useState<string>(() => {
-    const initial = window.location.pathname;
+    const initial = `${window.location.pathname || '/'}${window.location.search || ''}`;
     return initial || '/';
   });
 
   useEffect(() => {
     const handlePopState = () => {
-      setCurrentPath(window.location.pathname || '/');
+      setCurrentPath(`${window.location.pathname || '/'}${window.location.search || ''}`);
     };
 
     window.addEventListener('popstate', handlePopState);

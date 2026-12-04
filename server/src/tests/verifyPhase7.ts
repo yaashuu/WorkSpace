@@ -109,39 +109,39 @@ async function runTests() {
       email: 'pm@phase7-test.com',
       fullName: 'Primary PM',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
       isActive: true,
     });
     const pmToken = signToken({
       userId: pmUser._id.toString(),
       email: pmUser.email,
-      globalRole: 'USER',
+      globalRole: 'MANAGER',
     });
 
     const memberUser = await User.create({
       email: 'member@phase7-test.com',
       fullName: 'Assigned Member',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const memberToken = signToken({
       userId: memberUser._id.toString(),
       email: memberUser.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
 
     const outsiderUser = await User.create({
       email: 'outsider@phase7-test.com',
       fullName: 'Outside User',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const outsiderToken = signToken({
       userId: outsiderUser._id.toString(),
       email: outsiderUser.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
 
     // 3. Seed Projects
@@ -344,13 +344,13 @@ async function runTests() {
       email: 'invited@phase7-test.com',
       fullName: 'Invited Engineer',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const invitedToken = signToken({
       userId: invitedUser._id.toString(),
       email: invitedUser.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
     const invitedSocket = await connectClientSocket(invitedToken);
     activeSockets.push(invitedSocket);
@@ -557,13 +557,13 @@ async function runTests() {
       email: 'brandnewoutsider@phase7-test.com',
       fullName: 'Brand New Outsider',
       passwordHash: pwdHash,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
       isActive: true,
     });
     const nonMemberToken = signToken({
       userId: nonMemberUser._id.toString(),
       email: nonMemberUser.email,
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     });
 
     const nonMemberPublicActivity = await fetch(

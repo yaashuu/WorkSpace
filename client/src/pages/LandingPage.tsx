@@ -161,12 +161,10 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => navigate('/register')}
+                  onClick={() => navigate('/login')}
                   rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
                   className="shadow-sm shadow-primary/20 text-xs font-semibold"
-                >
-                  Get Started
-                </Button>
+                >Sign In</Button>
               </>
             )}
           </div>
@@ -200,7 +198,7 @@ export const LandingPage: React.FC = () => {
             <Button
               variant="primary"
               size="lg"
-              onClick={() => navigate(isAuthenticated ? '/dashboard' : '/register')}
+              onClick={() => navigate(isAuthenticated ? '/dashboard' : '/login')}
               rightIcon={<ArrowRight className="w-4 h-4" />}
               className="px-6 shadow-md shadow-primary/25 font-semibold text-sm"
             >
@@ -1073,12 +1071,10 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="lg"
-                  onClick={() => navigate('/register')}
+                  onClick={() => navigate('/login')}
                   rightIcon={<ArrowRight className="w-4 h-4" />}
                   className="px-6 text-sm font-semibold shadow-md"
-                >
-                  Get Started
-                </Button>
+                >Sign In</Button>
                 <Button
                   variant="outline"
                   size="lg"
@@ -1160,9 +1156,7 @@ export const LandingPage: React.FC = () => {
 
             {/* Column 4 — Get Started */}
             <div>
-              <h5 className="font-bold text-slate-200 uppercase tracking-wider text-[11px] mb-3">
-                Get Started
-              </h5>
+              <h5 className="font-bold text-slate-200 uppercase tracking-wider text-[11px] mb-3">Sign In</h5>
               <ul className="space-y-2 text-[11px]">
                 <li>
                   <button onClick={() => navigate('/login')} className="hover:text-white transition-colors cursor-pointer">
@@ -1170,8 +1164,8 @@ export const LandingPage: React.FC = () => {
                   </button>
                 </li>
                 <li>
-                  <button onClick={() => navigate('/register')} className="hover:text-white transition-colors cursor-pointer">
-                    Create an Account
+                  <button onClick={() => navigate('/login')} className="hover:text-white transition-colors cursor-pointer">
+                    Employee Portal
                   </button>
                 </li>
               </ul>

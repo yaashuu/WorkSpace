@@ -26,6 +26,8 @@ import { ActivityLogResponse } from '../types/activity';
 import { projectApi } from '../lib/projectApi';
 import { taskApi } from '../lib/taskApi';
 import { activityApi } from '../lib/activityApi';
+import { employeeApi } from '../lib/employeeApi';
+import { EmployeeRecord } from '../types/employee';
 
 export interface DashboardPageProps {
   currentUser: AuthUser;
@@ -34,6 +36,9 @@ export interface DashboardPageProps {
   onNavigateToProjects: () => void;
   onNavigateToTasks: () => void;
   onNavigateToActivity?: () => void;
+  onNavigateToEmployees?: () => void;
+  onNavigateToTeam?: () => void;
+  onNavigateToLeave?: () => void;
   onNavigateToProject?: (projectId: string) => void;
   onNavigateToTask?: (projectId: string, taskId: string) => void;
   onOpenNewProjectModal: () => void;
@@ -47,6 +52,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onNavigateToProjects,
   onNavigateToTasks,
   onNavigateToActivity,
+  onNavigateToEmployees,
+  onNavigateToTeam,
+  onNavigateToLeave,
   onNavigateToProject,
   onNavigateToTask,
   onOpenNewProjectModal,
@@ -54,16 +62,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [liveProjects, setLiveProjects] = useState<ProjectItem[]>([]);
   const [liveTasks, setLiveTasks] = useState<Task[]>([]);
   const [liveActivity, setLiveActivity] = useState<ActivityLogResponse[]>([]);
+  const [hrEmployees, setHrEmployees] = useState<EmployeeRecord[]>([]);
   const [isLoadingLive, setIsLoadingLive] = useState(true);
+
+  const isOrgAdmin = currentUser.globalRole === 'ADMIN';
+  const isHrManager = currentUser.globalRole === 'HR_MANAGER';
 
   // Fetch live projects, tasks, and recent activity
   useEffect(() => {
     let isMounted = true;
     const fetchDashboardData = async () => {
       try {
-        const projs = await projectApi.getProjects();
+        const [projs, empList] = await Promise.all([
+          isHrManager ? Promise.resolve([] as ProjectItem[]) : projectApi.getProjects(),
+          isOrgAdmin || isHrManager
+            ? employeeApi.getAllDirectoryEntries().catch(() => [] as EmployeeRecord[])
+            : Promise.resolve([] as EmployeeRecord[]),
+        ]);
         if (!isMounted) return;
         setLiveProjects(projs);
+        setHrEmployees(empList);
 
         const detailed = projs.filter(isDetailedProject);
         if (detailed.length > 0) {
@@ -97,17 +115,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [isOrgAdmin, isHrManager]);
 
   // Role detection
-  const isOrgAdmin = currentUser.globalRole === 'ADMIN';
   const isManager = useMemo(() => {
+    if (currentUser.globalRole === 'MANAGER') return true;
     return liveProjects.some(
       (p) =>
         isDetailedProject(p) &&
         (p.primaryManagerId === currentUser._id || p.primaryManager?._id === currentUser._id)
     );
-  }, [liveProjects, currentUser._id]);
+  }, [liveProjects, currentUser._id, currentUser.globalRole]);
 
   // Project indexing & task grouping
   const projectMap = useMemo(() => {
@@ -291,9 +309,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {isOrgAdmin
-              ? 'Here is an overview of active projects, task health, and team activity across your workspace.'
+              ? 'Here is an overview of active projects, employees, and team activity across your workspace.'
+              : isHrManager
+              ? 'Here is an overview of employee provisioning, reporting structures, and workforce status.'
               : isManager
-              ? 'Here is an overview of your managed projects, assigned tasks, and team progress.'
+              ? 'Here is an overview of your managed projects, reporting team, and task progress.'
               : 'Here is an overview of your assigned tasks, project progress, and recent team activity.'}
           </p>
         </div>
@@ -310,6 +330,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               >
                 New Project
               </Button>
+              {onNavigateToEmployees && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onNavigateToEmployees}
+                  leftIcon={<Users className="w-4 h-4" />}
+                  className="cursor-pointer"
+                >
+                  Employees
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -319,6 +350,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               >
                 All Projects
               </Button>
+            </>
+          ) : isHrManager ? (
+            <>
+              {onNavigateToEmployees && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={onNavigateToEmployees}
+                  leftIcon={<Users className="w-4 h-4" />}
+                  className="cursor-pointer shadow-sm"
+                >
+                  Manage Employees
+                </Button>
+              )}
+              {onNavigateToLeave && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onNavigateToLeave}
+                  leftIcon={<Calendar className="w-4 h-4" />}
+                  className="cursor-pointer"
+                >
+                  Leave Management
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -331,6 +387,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               >
                 My Tasks
               </Button>
+              {isManager && onNavigateToTeam && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onNavigateToTeam}
+                  leftIcon={<Users className="w-4 h-4" />}
+                  className="cursor-pointer"
+                >
+                  My Team
+                </Button>
+              )}
+              {onNavigateToLeave && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onNavigateToLeave}
+                  leftIcon={<Calendar className="w-4 h-4" />}
+                  className="cursor-pointer"
+                >
+                  My Leave
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -338,13 +416,76 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 leftIcon={<FolderKanban className="w-4 h-4" />}
                 className="cursor-pointer"
               >
-                Browse Projects
+                My Projects
               </Button>
             </>
           )}
         </div>
       </div>
 
+      {isHrManager && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div
+            onClick={onNavigateToEmployees}
+            className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-card hover:border-primary-300 transition-all cursor-pointer"
+          >
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Total Workforce
+            </span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3">
+              {isLoadingLive ? '...' : hrEmployees.length}
+            </div>
+            <p className="text-xs text-slate-400 mt-1">Registered organization accounts</p>
+          </div>
+
+          <div
+            onClick={onNavigateToEmployees}
+            className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-card hover:border-emerald-300 transition-all cursor-pointer"
+          >
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Active Employees
+            </span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-3">
+              {isLoadingLive ? '...' : hrEmployees.filter((e) => e.user.isActive).length}
+            </div>
+            <p className="text-xs text-slate-400 mt-1">Currently enabled accounts</p>
+          </div>
+
+          <div
+            onClick={onNavigateToEmployees}
+            className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-card hover:border-blue-300 transition-all cursor-pointer"
+          >
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Active Managers
+            </span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-primary mt-3">
+              {isLoadingLive
+                ? '...'
+                : hrEmployees.filter((e) => e.user.globalRole === 'MANAGER' && e.user.isActive)
+                    .length}
+            </div>
+            <p className="text-xs text-slate-400 mt-1">Eligible reporting &amp; project managers</p>
+          </div>
+
+          <div
+            onClick={onNavigateToEmployees}
+            className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-card hover:border-amber-300 transition-all cursor-pointer"
+          >
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Pending Password Setup
+            </span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-amber-600 mt-3">
+              {isLoadingLive
+                ? '...'
+                : hrEmployees.filter((e) => e.user.mustChangePassword).length}
+            </div>
+            <p className="text-xs text-slate-400 mt-1">Awaiting first-login password change</p>
+          </div>
+        </div>
+      )}
+
+      {!isHrManager && (
+      <>
       {/* 2. Summary KPIs (4 Cards Max) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* KPI 1: Active Projects */}
@@ -736,6 +877,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </Card>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

@@ -143,7 +143,7 @@ async function runSecurityTests() {
     const validPayload = {
       userId: '65a000000000000000000001',
       email: 'sec-user@workspace-test.com',
-      globalRole: 'USER',
+      globalRole: 'EMPLOYEE',
     };
     const validToken = signToken(validPayload);
     const decoded = verifyToken(validToken);

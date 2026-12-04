@@ -61,6 +61,10 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
   // Active Tab
   const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'KANBAN' | 'MEMBERS' | 'REQUESTS'>(initialTab);
 
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab, projectId]);
+
   // Modals State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isReassignModalOpen, setIsReassignModalOpen] = useState(false);

@@ -57,6 +57,19 @@ export const loginLimiter = rateLimit({
 });
 
 /**
+ * Strict rate limiter for password change endpoint (POST /api/v1/auth/change-password).
+ * Defends against brute-force guessing of currentPassword with a valid session token.
+ */
+export const changePasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: env.RATE_LIMIT_CHANGE_PASSWORD_MAX,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: shouldSkip,
+  handler: rateLimitHandler('Too many password change attempts. Please try again after 15 minutes.'),
+});
+
+/**
  * Rate limiter for registration endpoint (POST /api/v1/auth/register).
  * Protects against mass automated account creation and resource exhaustion.
  */

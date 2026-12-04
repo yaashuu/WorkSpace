@@ -1,8 +1,6 @@
 # WorkSpace — Database Schema & Data Models Reference
 
-This document provides a comprehensive technical reference for the MongoDB database collections, Mongoose data models, indexes, and entity relationships powering **WorkSpace**.
-
-The authoritative high-level specification is maintained in [`PROJECT_SPEC.md`](PROJECT_SPEC.md).
+WorkSpace uses **MongoDB** with **19 Mongoose models** spanning HRMS personnel, attendance, leave, audit logging, and real-time project collaboration.
 
 ---
 
@@ -10,263 +8,106 @@ The authoritative high-level specification is maintained in [`PROJECT_SPEC.md`](
 
 ```mermaid
 erDiagram
+    User ||--o| EmployeeProfile : "has_hr_profile"
+    User ||--o{ EmployeeProfile : "reportingManagerId"
+    User ||--o{ Attendance : "punches_daily"
+    User ||--o{ AttendanceCorrectionRequest : "requests"
+    Attendance ||--o{ AttendanceCorrectionRequest : "attendanceId"
+    User ||--o{ LeaveRequest : "applies_for"
+    User ||--o{ HrAuditLog : "actor_or_target"
     User ||--o{ Project : "createdBy / primaryManagerId"
     User ||--o{ ProjectMembership : "holds_membership"
     Project ||--o{ ProjectMembership : "has_members"
     Project ||--o{ ProjectInvitation : "has_invitations"
-    User ||--o{ ProjectInvitation : "invitedBy"
     User ||--o{ JoinRequest : "submits"
-    Project ||--o{ JoinRequest : "targeted_project"
-    Project ||--o{ Task : "contains_tasks"
-    User ||--o{ Task : "creatorId / assigneeId"
+    Project ||--o{ JoinRequest : "target_project"
+    Project ||--o{ Task : "contains"
     Task ||--o{ TaskComment : "has_comments"
-    User ||--o{ TaskComment : "authorId"
-    Project ||--o| Conversation : "group_chat (projectId)"
-    Conversation ||--o{ Message : "contains_messages"
-    User ||--o{ Message : "senderId"
+    Project ||--o| Conversation : "group_chat"
+    Conversation ||--o{ Message : "contains"
     User ||--o{ Notification : "recipientId"
-    Project ||--o{ ActivityLog : "project_events"
-    User ||--o{ ActivityLog : "actorId"
+    Project ||--o{ ActivityLog : "project_audit"
 ```
 
 ---
 
-## 2. Collections & Model Specifications
+## 2. Core Identity & HRMS Collections
 
 ### 2.1 `User` (`users`)
-Represents registered user accounts, authentication credentials, and global authorization roles.
+Stores authentication identity, global RBAC role, security reset state, and manager assignment guard counter.
+- **Fields:** `email` (unique, lowercased), `passwordHash` (bcrypt cost 12, stripped from `toJSON`), `fullName`, `avatarUrl`, `globalRole` (`'ADMIN' | 'HR_MANAGER' | 'MANAGER' | 'EMPLOYEE'`, default `'EMPLOYEE'`), `isActive` (`true`), `mustChangePassword` (`false`), `managerAssignmentVersion` (`0`, optimistic concurrency guard for manager demotion/assignment), `createdAt`, `updatedAt`.
+- **Indexes:** `{ email: 1 }` (unique), `{ globalRole: 1 }`.
 
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique user identifier |
-| `email` | `String` | Required, Unique, Lowercase, Trim | Normalized user login email |
-| `passwordHash` | `String` | Required | Bcrypt password hash (12 salt rounds) |
-| `fullName` | `String` | Required, Trim, Max: 100 | Display name of the user |
-| `avatarUrl` | `String` | Optional, Default: `null` | Optional external avatar image URL |
-| `globalRole` | `String` | Enum: `['ADMIN', 'USER']`, Default: `'USER'` | Global organization authority level |
-| `isActive` | `Boolean` | Default: `true` | Account active flag (deactivated users blocked) |
-| `createdAt` | `Date` | Timestamp | Account creation timestamp |
-| `updatedAt` | `Date` | Timestamp | Last profile update timestamp |
+### 2.2 `EmployeeProfile` (`employeeprofiles`)
+Stores organizational HR attributes for non-Admin employees (`EMPLOYEE`, `MANAGER`, `HR_MANAGER`).
+- **Fields:** `userId` (`ObjectId` ref `User`, unique), `employeeCode` (unique, immutable `EMP-XXXX`), `reportingManagerId` (`ObjectId | null` ref `User`), `joiningDate` (`Date | null`), `employmentStatus` (`'ACTIVE' | 'INACTIVE'`), `employmentType` (`'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERN'`), timestamps.
+- **Indexes:** `{ userId: 1 }` (unique), `{ employeeCode: 1 }` (unique), `{ reportingManagerId: 1 }`, `{ employmentStatus: 1 }`.
 
-**Indexes:**
-- `{ email: 1 }` (Unique compound index)
-- `{ globalRole: 1 }`
+### 2.3 `Counter` (`counters`)
+Atomic sequence generator (`_id: 'employeeCode'`, `seq: Number`) ensuring collision-free `EMP-XXXX` IDs.
 
----
+### 2.4 `AttendanceSettings` (`attendancesettings`)
+Singleton configuration document (`key: 'DEFAULT'`).
+- **Fields:** `key` (`'DEFAULT'`, unique), `timezone` (default `'Asia/Kolkata'`), `officeStartTime` (`'09:30'`), `officeEndTime` (`'18:30'`), `gracePeriodMinutes` (`15`, immutable), `scheduledDurationMinutes` (`540`), `workingDays` (`[1, 2, 3, 4, 5]`), `updatedBy`.
 
-### 2.2 `Project` (`projects`)
-Represents an isolated organizational project workspace containing tasks, team members, and conversations.
+### 2.5 `CompanyHoliday` (`companyholidays`)
+Configured organization-wide holidays excluded from working day calculations & leave counting.
+- **Fields:** `date` (`YYYY-MM-DD`, unique), `name`, `description`, `createdBy`, `updatedBy`, timestamps.
 
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique project identifier |
-| `name` | `String` | Required, Trim, Max: 100 | Human-readable project title |
-| `key` | `String` | Required, Unique, Uppercase, Trim | Short project prefix (e.g., `APOLLO`, `PULSE`) |
-| `description` | `String` | Default: `""`, Max: 1000 | Project purpose and scope summary |
-| `visibility` | `String` | Enum: `['PUBLIC', 'PRIVATE']`, Default: `'PRIVATE'` | Discoverability setting for non-members |
-| `status` | `String` | Enum: `['ACTIVE', 'ARCHIVED']`, Default: `'ACTIVE'` | Project lifecycle status |
-| `createdBy` | `ObjectId` | Ref: `'User'`, Required | Admin user who instantiated the project |
-| `primaryManagerId` | `ObjectId` | Ref: `'User'`, Required | User holding primary manager status |
-| `createdAt` | `Date` | Timestamp | Project creation timestamp |
-| `updatedAt` | `Date` | Timestamp | Last project update timestamp |
+### 2.6 `Attendance` (`attendances`)
+Daily punch and calculated attendance status per employee with immutable schedule snapshot.
+- **Fields:** `employeeId` (ref `User`), `attendanceDate` (`YYYY-MM-DD`), `checkInTime`, `checkOutTime`, `workingDurationMinutes`, `status` (`'PRESENT' | 'LATE' | 'HALF_DAY' | 'ABSENT'`), `isLate`, `isHalfDay`, `isIncomplete`, `source` (`'SELF_SERVICE' | 'AUTO_ABSENT' | 'CORRECTION_REQUEST' | 'HR_MANUAL'`), `isManuallyCorrected`, `manualRemarks`, `correctedBy`, `correctedAt`, `scheduleSnapshot`.
+- **Indexes:** `{ employeeId: 1, attendanceDate: 1 }` (unique compound index preventing duplicate punches per day).
 
-**Indexes:**
-- `{ key: 1 }` (Unique index)
-- `{ primaryManagerId: 1 }`
-- `{ visibility: 1, status: 1 }` (Optimized for public project browsing)
+### 2.7 `AttendanceCorrectionRequest` (`attendancecorrectionrequests`)
+Employee workflow requesting timestamp/record corrections reviewed by Admin/HR.
+- **Fields:** `employeeId`, `attendanceId`, `attendanceDate` (`YYYY-MM-DD`), `requestType` (`'MISSED_CHECK_IN' | 'MISSED_CHECK_OUT' | 'WRONG_TIMESTAMPS' | 'MISSING_RECORD'`), `requestedCheckInTime`, `requestedCheckOutTime`, `reason`, `status` (`'PENDING' | 'APPROVED' | 'REJECTED'`), `reviewedBy`, `reviewedAt`, `reviewRemarks`.
 
----
+### 2.8 `LeaveRequest` (`leaverequests`)
+Tracks employee leave requests, exact eligible working dates, approver routing, and override history.
+- **Fields:** `employeeId`, `applicantRole` (`'EMPLOYEE' | 'MANAGER' | 'HR_MANAGER'`), `leaveType` (`'CASUAL_LEAVE' | 'SICK_LEAVE' | 'UNPAID_LEAVE'`), `startDate`, `endDate`, `durationType` (`'FULL_DAY' | 'HALF_DAY'`), `totalLeaveDays` (min `0.5`), `eligibleDates` (`string[]`, excludes weekly offs & holidays), `scheduleSnapshot`, `reason`, `status` (`'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'WITHDRAWN'`), `isActiveOverlap` (`true` for `PENDING`/`APPROVED`, stripped in JSON), `assignedApproverId`, `assignedApproverRole` (`'MANAGER' | 'HR_MANAGER' | 'ADMIN'`), `decidedByRole`, `approvedBy`, `approvedAt`, `rejectedBy`, `rejectedAt`, `rejectionReason`, `overriddenBy`, `overriddenAt`, `overrideReason`, `previousDecision`, `cancelledBy`, `cancelledAt`, `cancellationReason`, `withdrawnAt`.
+- **Indexes:**
+  - `{ employeeId: 1, eligibleDates: 1 }` (**Unique Partial Index** `{ partialFilterExpression: { isActiveOverlap: true } }` preventing duplicate overlapping active/pending leave requests atomically)
+  - `{ status: 1, eligibleDates: 1 }` (Fast lookup for attendance auto-absence scheduler)
+  - `{ assignedApproverId: 1, status: 1, createdAt: -1 }`, `{ employeeId: 1, status: 1, startDate: 1, endDate: 1 }`, `{ employeeId: 1, createdAt: -1 }`.
 
-### 2.3 `ProjectMembership` (`projectmemberships`)
-Associates a user with a specific project as an active or revoked team member.
-
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique membership record identifier |
-| `projectId` | `ObjectId` | Ref: `'Project'`, Required | Associated project reference |
-| `userId` | `ObjectId` | Ref: `'User'`, Required | Associated user reference |
-| `role` | `String` | Enum: `['MEMBER']`, Default: `'MEMBER'` | Membership role tier |
-| `status` | `String` | Enum: `['ACTIVE', 'REVOKED']`, Default: `'ACTIVE'` | Active status or revoked access flag |
-| `joinedAt` | `Date` | Default: `Date.now` | Timestamp when user joined the project |
-| `createdAt` | `Date` | Timestamp | Creation timestamp |
-| `updatedAt` | `Date` | Timestamp | Last update timestamp |
-
-**Indexes:**
-- `{ projectId: 1, userId: 1 }` (**Unique compound index** — prevents duplicate memberships)
-- `{ userId: 1, status: 1 }` (Optimized for user project discovery)
+### 2.9 `HrAuditLog` (`hrauditlogs`)
+Domain-isolated HR audit stream storing **only** HRMS security, personnel, attendance, and leave actions (passwords and tokens never stored).
+- **Fields:** `actorId`, `targetUserId`, `action` (28 defined `HR_AUDIT_ACTIONS`), `entityType` (`'USER' | 'EMPLOYEE_PROFILE' | 'ATTENDANCE' | 'ATTENDANCE_CORRECTION' | 'ATTENDANCE_SETTINGS' | 'COMPANY_HOLIDAY' | 'LEAVE_REQUEST'`), `entityId`, `metadata`, `createdAt`.
 
 ---
 
-### 2.4 `ProjectInvitation` (`projectinvitations`)
-Tracks cryptographically hashed invitation tokens generated for member onboarding.
+## 3. Project Management & Real-Time Collections
 
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique invitation record identifier |
-| `projectId` | `ObjectId` | Ref: `'Project'`, Required | Target project to be joined upon acceptance |
-| `tokenHash` | `String` | Required, Unique | SHA-256 hash of the 32-byte secret token |
-| `invitedEmail` | `String` | Optional, Lowercase, Trim, Default: `null` | Restricted recipient email, or null for general |
-| `invitedBy` | `ObjectId` | Ref: `'User'`, Required | Admin or PM who generated the invitation |
-| `expiresAt` | `Date` | Required | Expiration deadline |
-| `maxUses` | `Number` | Default: `1`, Min: `1` | Maximum times token can be accepted |
-| `usedCount` | `Number` | Default: `0`, Min: `0` | Times token has been accepted |
-| `status` | `String` | Enum: `['PENDING', 'ACCEPTED', 'REVOKED', 'EXPIRED']` | Lifecycle state of the invitation |
-| `createdAt` | `Date` | Timestamp | Token generation timestamp |
-| `updatedAt` | `Date` | Timestamp | Last update timestamp |
+### 3.1 `Project` (`projects`)
+- **Fields:** `name`, `key` (unique uppercase), `description`, `visibility` (`'PUBLIC' | 'PRIVATE'`, default `'PRIVATE'`), `status` (`'ACTIVE' | 'ARCHIVED'`), `createdBy`, `primaryManagerId`.
+- **Indexes:** `{ key: 1 }` (unique), `{ primaryManagerId: 1 }`, `{ visibility: 1, status: 1 }`.
 
-**Indexes:**
-- `{ tokenHash: 1 }` (Unique index for constant-time lookups)
-- `{ projectId: 1, status: 1 }`
-- `{ expiresAt: 1 }`
+### 3.2 `ProjectMembership` (`projectmemberships`)
+- **Fields:** `projectId`, `userId`, `role` (`'MEMBER'`), `status` (`'ACTIVE' | 'REVOKED'`), `joinedAt`.
+- **Indexes:** `{ projectId: 1, userId: 1 }` (unique), `{ userId: 1, status: 1 }`.
 
----
+### 3.3 `ProjectInvitation` (`projectinvitations`)
+- **Fields:** `projectId`, `tokenHash` (SHA-256 hash of 32-byte crypto random token, unique), `invitedEmail`, `invitedBy`, `expiresAt`, `maxUses`, `usedCount`, `usedBy`, `status` (`'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED'`).
 
-### 2.5 `JoinRequest` (`joinrequests`)
-Records non-member requests to join public projects, reviewed by an Admin or PM.
+### 3.4 `JoinRequest` (`joinrequests`)
+- **Fields:** `projectId`, `userId`, `status` (`'PENDING' | 'APPROVED' | 'REJECTED'`), `reviewedBy`, `reviewedAt`, `rejectionReason`.
+- **Indexes:** `{ projectId: 1, userId: 1, status: 1 }`, `{ projectId: 1, status: 1 }`.
 
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique join request identifier |
-| `projectId` | `ObjectId` | Ref: `'Project'`, Required | Target public project |
-| `userId` | `ObjectId` | Ref: `'User'`, Required | Requesting user |
-| `status` | `String` | Enum: `['PENDING', 'APPROVED', 'REJECTED']`, Default: `'PENDING'` | State of review |
-| `reviewedBy` | `ObjectId` | Ref: `'User'`, Default: `null` | Admin or PM who reviewed the request |
-| `reviewedAt` | `Date` | Default: `null` | Timestamp of decision |
-| `rejectionReason`| `String` | Optional, Default: `null` | Optional reason provided upon rejection |
-| `createdAt` | `Date` | Timestamp | Request submission timestamp |
-| `updatedAt` | `Date` | Timestamp | Decision update timestamp |
+### 3.5 `Task` (`tasks`)
+- **Fields:** `projectId`, `title`, `description`, `status` (`'BACKLOG' | 'TODO' | 'IN_PROGRESS' | 'TESTING' | 'DONE'`), `priority` (`'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'`), `assigneeId`, `creatorId`, `dueDate`, `position` (fractional floating ordering), `version` (OCC integer counter).
+- **Indexes:** `{ projectId: 1, status: 1, position: 1 }`, `{ assigneeId: 1 }`.
 
-**Indexes:**
-- `{ projectId: 1, userId: 1, status: 1 }` (Compound index preventing concurrent duplicate pending requests)
-- `{ projectId: 1, status: 1 }`
+### 3.6 `TaskComment` (`taskcomments`)
+- **Fields:** `taskId`, `projectId`, `authorId`, `content` (max 2000), timestamps.
 
----
+### 3.7 `Conversation` (`conversations`) & `Message` (`messages`)
+- **Conversation:** `type` (`'PROJECT_GROUP' | 'ADMIN_PM_DM'`), `projectId`, `participants` (strictly 2 for `ADMIN_PM_DM`), `lastMessageAt`.
+- **Message:** `conversationId`, `senderId`, `content` (max 5000), `readBy` (`[{ userId, readAt }]`), timestamps.
 
-### 2.6 `Task` (`tasks`)
-Represents an actionable deliverable on the Kanban board with fractional positioning and OCC.
+### 3.8 `Notification` (`notifications`)
+- **Fields:** `recipientId`, `type` (`'TASK_ASSIGNED' | 'TASK_STATUS_CHANGED' | 'JOIN_REQUEST_CREATED' | 'JOIN_REQUEST_RESOLVED' | 'INVITATION_RECEIVED'`), `title`, `body`, `link`, `isRead`.
 
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique task identifier |
-| `projectId` | `ObjectId` | Ref: `'Project'`, Required | Project enclosing this task |
-| `title` | `String` | Required, Trim, Max: 200 | Task summary title |
-| `description` | `String` | Default: `""`, Max: 5000 | Detailed task description / requirements |
-| `status` | `String` | Enum: `['BACKLOG', 'TODO', 'IN_PROGRESS', 'TESTING', 'DONE']` | Current Kanban workflow column |
-| `priority` | `String` | Enum: `['LOW', 'MEDIUM', 'HIGH', 'URGENT']`, Default: `'MEDIUM'` | Urgency priority flag |
-| `assigneeId` | `ObjectId` | Ref: `'User'`, Default: `null` | Assigned employee user ID |
-| `creatorId` | `ObjectId` | Ref: `'User'`, Required | Admin or PM who created the task |
-| `dueDate` | `Date` | Optional, Default: `null` | Deadline date for delivery |
-| `position` | `Number` | Required | Fractional double for $O(1)$ column ordering |
-| `version` | `Number` | Default: `0` | Monotonically increasing OCC version counter |
-| `createdAt` | `Date` | Timestamp | Creation timestamp |
-| `updatedAt` | `Date` | Timestamp | Last update timestamp |
-
-**Indexes:**
-- `{ projectId: 1, status: 1, position: 1 }` (Compound index for deterministic board queries)
-- `{ assigneeId: 1, status: 1 }` (Optimized for cross-project user assignment views)
-
----
-
-### 2.7 `TaskComment` (`taskcomments`)
-Represents collaborative discussions and activity updates attached to a specific task card.
-
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique comment identifier |
-| `taskId` | `ObjectId` | Ref: `'Task'`, Required | Parent task |
-| `projectId` | `ObjectId` | Ref: `'Project'`, Required | Enclosing project |
-| `authorId` | `ObjectId` | Ref: `'User'`, Required | User who authored the comment |
-| `content` | `String` | Required, Trim, Max: 2000 | Comment body text |
-| `createdAt` | `Date` | Timestamp | Comment creation timestamp |
-| `updatedAt` | `Date` | Timestamp | Comment edit timestamp |
-
-**Indexes:**
-- `{ taskId: 1, createdAt: 1 }` (Ascending chronological order)
-
----
-
-### 2.8 `Conversation` (`conversations`)
-Defines an isolated group or direct-messaging communication room.
-
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique conversation identifier |
-| `type` | `String` | Enum: `['PROJECT_GROUP', 'ADMIN_PM_DM']`, Required | Channel isolation type |
-| `projectId` | `ObjectId` | Ref: `'Project'`, Default: `null` | Null for direct messages; populated for group chats |
-| `participants` | `[ObjectId]`| Ref: `'User'` | Array of authorized user IDs |
-| `lastMessageAt`| `Date` | Default: `Date.now` | Timestamp of latest message for sorting |
-| `createdAt` | `Date` | Timestamp | Creation timestamp |
-| `updatedAt` | `Date` | Timestamp | Last update timestamp |
-
-**Indexes:**
-- `{ type: 1, projectId: 1 }`
-- `{ participants: 1 }`
-
----
-
-### 2.9 `Message` (`messages`)
-Individual chat message records within a conversation.
-
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique message identifier |
-| `conversationId` | `ObjectId` | Ref: `'Conversation'`, Required | Enclosing conversation channel |
-| `senderId` | `ObjectId` | Ref: `'User'`, Required | Author of the message |
-| `content` | `String` | Required, Trim, Max: 4000 | Plain text message payload |
-| `readBy` | `Array` | Subdocuments: `{ userId, readAt }` | Read receipt tracking list |
-| `createdAt` | `Date` | Timestamp | Message timestamp |
-| `updatedAt` | `Date` | Timestamp | Edit timestamp |
-
-**Indexes:**
-- `{ conversationId: 1, createdAt: -1 }` (Optimized for reverse-chronological pagination)
-
----
-
-### 2.10 `Notification` (`notifications`)
-In-app alerts and notifications delivered to specific users.
-
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique notification identifier |
-| `recipientId` | `ObjectId` | Ref: `'User'`, Required | Target user |
-| `type` | `String` | Enum: `['TASK_ASSIGNED', 'TASK_STATUS_CHANGED', 'JOIN_REQUEST_CREATED', 'JOIN_REQUEST_RESOLVED', 'INVITATION_RECEIVED']` | Notification event category |
-| `title` | `String` | Required | Notification headline |
-| `body` | `String` | Required | Explanatory message |
-| `link` | `String` | Default: `""` | Optional relative UI route link |
-| `isRead` | `Boolean` | Default: `false` | Read status |
-| `createdAt` | `Date` | Timestamp | Delivery timestamp |
-
-**Indexes:**
-- `{ recipientId: 1, isRead: 1, createdAt: -1 }`
-
----
-
-### 2.11 `ActivityLog` (`activitylogs`)
-Audit history stream recording administrative, project, and task mutations.
-
-| Field Name | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `_id` | `ObjectId` | Auto-generated PK | Unique audit log identifier |
-| `projectId` | `ObjectId` | Ref: `'Project'`, Required | Associated project reference |
-| `actorId` | `ObjectId` | Ref: `'User'`, Required | User who performed the mutation |
-| `action` | `String` | Required | Mutation action key (e.g. `TASK_MOVED`, `MEMBER_JOINED`) |
-| `entityType` | `String` | Enum: `['PROJECT', 'TASK', 'MEMBERSHIP', 'INVITATION']` | Modified entity class |
-| `entityId` | `ObjectId` | Required | ID of the affected entity |
-| `metadata` | `Object` | Default: `{}` | Contextual payload (titles, statuses, before/after values) |
-| `createdAt` | `Date` | Timestamp | Audit entry timestamp |
-
-**Indexes:**
-- `{ projectId: 1, createdAt: -1 }`
-
----
-
-## 3. Data Integrity & Concurrency Patterns
-
-1. **Unique Email Invariant:** Enforced at both the Mongoose schema layer and MongoDB unique B-tree index level on `User.email`.
-2. **Deterministic Compound Uniqueness:**
-   - `ProjectMembership`: `{ projectId: 1, userId: 1 }` guarantees a user cannot hold duplicate membership rows in the same project.
-   - `ProjectInvitation`: `{ tokenHash: 1 }` guarantees token collision resistance.
-3. **Optimistic Concurrency Control (OCC):**
-   - Implemented via `Task.version`. Mutations check `{ _id: taskId, version: expectedVersion }` and atomically increment `version`. If the document version changed concurrently, `409 Conflict` is returned.
-4. **Fractional Position Indexing:**
-   - Double-precision floating-point numbers order cards without altering sibling rows. Precision rebalancing automatically re-indexes cards if the gap narrows below $10^{-6}$.
+### 3.9 `ActivityLog` (`activitylogs`)
+Project-domain audit feed strictly separated from `HrAuditLog`.
+- **Fields:** `projectId`, `actorId`, `action`, `entityType` (`'PROJECT' | 'TASK' | 'MEMBERSHIP' | 'INVITATION'`), `entityId`, `metadata`, `createdAt`.

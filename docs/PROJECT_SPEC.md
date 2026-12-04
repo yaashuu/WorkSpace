@@ -1,87 +1,53 @@
 # WorkSpace — Complete Technical Specification & System Architecture
 
-**Document Version:** 1.1.0  
-**Status:** Approved Specification  
+**Document Version:** 2.0.0 (HRMS & Project Management Unified)  
+**Status:** Production Specification  
 **Target Platform:** Web (React + Express + Node.js + MongoDB + Socket.IO)  
-**Author:** Senior Architecture Team & Core Engineering
+**Author:** Core Engineering
 
 ---
 
 ## 1. Project Overview & Core Mission
 
-**WorkSpace** is a multi-project, real-time team collaboration and project management SaaS platform. The system is designed to provide seamless visual task tracking via Kanban workflows alongside real-time contextual communication (group chats and private direct messaging).
+**WorkSpace** is a unified, single-tenant **Human Resource Management System (HRMS)** and **Real-Time Project Management** platform. It pairs employee onboarding, reporting hierarchy, timezone-aware attendance, leave management, and HR audit logging with Kanban project tracking, contextual group chat, and isolated Admin–PM messaging.
 
-The system is engineered as a secure, production-grade modular monolith adhering to clean architecture principles:
-- **Separation of Concerns:** Clear boundaries between routing, authentication, validation, business logic (services), data persistence (models), and real-time transport (Socket.IO).
-- **Zero Premature Distributed Complexity:** No microservices, message queues, or Redis in the initial MVP. Local execution requires only Node.js, npm, and a MongoDB instance.
-- **Strict Server-Side Authority:** Clients never make authorization decisions, calculate positions authoritatively, or validate invitation tokens locally. All invariants are enforced on the server.
+Architectural Pillars:
+- **Strict Modular Monolith:** Clear separation across routing, auth/RBAC middleware, Zod validation, services, Mongoose models, and Socket.IO transport.
+- **Zero External Queue Bloat:** Operates with Node.js, npm, and MongoDB (standalone with compensating rollbacks, or replica set with ACID transactions).
+- **Server-Side Authority:** Authorization, timestamps (`Asia/Kolkata`), leave `eligibleDates`, Kanban fractional positioning, and invitation verification are exclusively enforced server-side.
 
 ---
 
 ## 2. Technology Stack
 
-### Frontend
-- **Framework:** React 18+ with TypeScript
-- **Build Tool:** Vite
-- **State Management & Data Fetching:** React Context / Custom Hooks with Axios / Fetch API
-- **Styling:** Tailwind CSS
-- **Real-Time Client:** Socket.IO Client
-
-### Backend
-- **Runtime:** Node.js (LTS)
-- **Framework:** Express.js with TypeScript
-- **Validation:** Zod (runtime validation for HTTP payloads, query params, and environment variables)
-- **Authentication & Cryptography:** JSON Web Tokens (JWT), bcryptjs for password hashing, Node.js `crypto` for SHA-256 token hashing
-- **Real-Time Engine:** Socket.IO Server
-
-### Database & Persistence
-- **Database:** MongoDB
-- **ODM:** Mongoose 8+
-- **Data Integrity:** ACID Transactions (for multi-document operations such as invitation acceptance and manager reassignment) and Atomic Operators (`findOneAndUpdate`, `$inc`, `$set`)
-
-### Testing & Tooling
-- **Testing:** Node.js Test Runner / Vitest with Supertest for integration and route testing
-- **API Verification:** Postman Collections with pre-request scripts and automated assertion tests
-- **Version Control:** Git
+- **Frontend:** React 18+, TypeScript, Vite, Tailwind CSS, Socket.IO Client
+- **Backend:** Node.js LTS, Express.js, TypeScript, Zod, JWT (`jsonwebtoken`), `bcryptjs`, Node.js `crypto`, Socket.IO
+- **Persistence:** MongoDB + Mongoose ODM (19 collections spanning HRMS & Project domains)
 
 ---
 
-## 3. User Roles, Scopes, and Permission Model
+## 3. Global Roles, Scopes & Permission Model
 
-WorkSpace distinguishes strictly between **Global Account Roles** and **Project Scopes**.
+WorkSpace enforces a strict four-role global model (`user.globalRole`) alongside project-scoped memberships. Public self-registration (`POST /api/v1/auth/register`) is closed (`403 PUBLIC_REGISTRATION_DISABLED`).
 
 ### 3.1 Global Identity Roles
-Stored on the `User` record (`user.globalRole`):
 1. **`ADMIN` (Organization Administrator):**
-   - Global superuser authority across all projects, task boards, and group chats.
-   - Exclusive ability to create new projects.
-   - Exclusive ability to assign, replace, or demote primary project managers.
-   - Exclusive ability to toggle project visibility (`PUBLIC` vs. `PRIVATE`).
-   - Private 1-on-1 direct messaging channel with any project manager.
-2. **`USER` (Standard User / Employee):**
-   - The default role assigned to all publicly registered accounts.
-   - Possesses no global administrative capabilities.
-   - Access to project-level resources is strictly governed by project context.
+   - Full governance over employees, roles, reporting managers, HRMS schedules/holidays, attendance overrides, leave approvals/overrides/cancellations, projects, visibility, Primary PM assignments, and Admin–PM DMs.
+2. **`HR_MANAGER` (Human Resources Manager):**
+   - Provisions and manages `EMPLOYEE` and `MANAGER` accounts (cannot promote roles, modify `ADMIN` or peer `HR_MANAGER` accounts, or approve their own leave).
+   - Manages attendance records, settings, holidays, correction approvals, reports/CSV exports, and leave overrides/cancellations, while retaining full self-service attendance and leave capabilities.
+   - Excluded from project Kanban, task, chat, and project activity workflows in the UI; cannot access `PRIVATE` projects.
+3. **`MANAGER` (Manager / Eligible Primary Project Manager):**
+   - Serves as direct **Reporting Manager** (`EmployeeProfile.reportingManagerId`) and/or project **Primary Project Manager** (`Project.primaryManagerId`).
+   - Views scoped employee directory (`DIRECT_REPORT` + `PROJECT_MEMBER`), approves/rejects direct-report leave requests, views team attendance (`GET /api/v1/attendance/team`), manages assigned project Kanban boards/members/invitations/join-requests, and uses self-service attendance & leave.
+4. **`EMPLOYEE` (Standard Employee):**
+   - Uses self-service profile (`/employees/me`), self-service attendance & correction requests, personal leave applications, `PUBLIC` project discovery, invitations, join requests, Kanban assigned-task transitions, comments, and project group chats.
 
 ### 3.2 Contextual Project Scopes
-For any user where `globalRole === 'USER'`, project capabilities are resolved dynamically per project:
-1. **Primary Project Manager:**
-   - Evaluated as `project.primaryManagerId.equals(user._id)`.
-   - Exactly one primary manager exists per project.
-   - Can manage project members, review join requests, issue invitations, create/edit/reassign all tasks, manage column statuses, and access project group chat.
-   - Can participate in a private direct message conversation with the Organization Administrator.
-   - Cannot create projects, change project visibility, or assign other managers.
-2. **Active Project Employee (Member):**
-   - Evaluated via an active document in `ProjectMembership` with `status: 'ACTIVE'`.
-   - Can access the project Kanban board and project group chat.
-   - Can update the status/column of **tasks assigned to them**.
-   - Can comment on tasks within the project.
-   - Cannot create tasks, reassign tasks, invite users, or approve join requests.
-3. **Non-Member (Discoverer / Requester):**
-   - Authenticated user with no active membership in the project.
-   - Can view limited public metadata for projects where `visibility === 'PUBLIC'`.
-   - Can submit a single pending `JoinRequest` for public projects.
-   - Cannot view tasks, comments, group chat messages, or activity logs.
+For non-`ADMIN` accounts in project workflows:
+1. **Primary Project Manager:** Must be an active `MANAGER` (`project.primaryManagerId.equals(user._id)`). Manages project tasks, members, invitations, join requests, group chat, and Admin–PM DMs.
+2. **Active Project Member:** Active `ProjectMembership` (`status: 'ACTIVE'`). Views board & group chat, transitions assigned tasks, and posts comments.
+3. **Non-Member:** Discovers limited metadata of `PUBLIC` active projects and submits join requests; `PRIVATE` projects return `404 PROJECT_NOT_FOUND`.
 
 ### 3.3 Unified Permission Matrix
 
@@ -630,25 +596,12 @@ All HTTP endpoints return responses conforming to:
 
 ---
 
-## 11. Phased Implementation Roadmap
+## 11. Completed Implementation Phases
 
-1. **Phase 1: Backend Foundation & Health Check**
-   - Package setup, TypeScript config, Zod environment validation, Mongoose connection with graceful shutdown, centralized error middleware, `GET /api/v1/health`.
-2. **Phase 2: Authentication, Profile & Admin Seeding**
-   - User schema with bcrypt, JWT middleware, registration, login, `/me`, and idempotent CLI seed script for initial Admin.
-3. **Phase 3: Projects, Visibility & Manager Assignment**
-   - Project schema, Admin project creation, visibility toggle, primary manager assignment, and atomic manager demotion logic.
-4. **Phase 4: Memberships, Invitations & Join Requests**
-   - Token-hashed invitations (email-restricted + general), unified acceptance transaction, concurrent-safe join requests.
-5. **Phase 5: Kanban Tasks, Fractional Positioning & Comments**
-   - Task schema with 5 fixed statuses, fractional positioning, concurrency control, comments, activity logging.
-6. **Phase 6: Socket.IO Server & Real-Time Board Synchronization**
-   - Socket JWT authentication, project room management, real-time board update broadcasts.
-7. **Phase 7: Real-Time Chat (Group Chat & Isolated Admin–PM DM)**
-   - Conversation and Message models, paginated history endpoints, real-time message broadcasting with room isolation.
-8. **Phase 8: Notifications & Activity Feeds**
-   - Notification triggers, unread badges, real-time socket delivery.
-9. **Phase 9: Automated Testing Suite & Security Hardening**
-   - Supertest integration tests for BOLA, concurrency, and validation; rate limiting, helmet headers.
-10. **Phase 10: Frontend Integration (React + Vite + TypeScript)**
-    - React UI, Kanban drag-and-drop, Socket.IO client, chat panels.
+1. **Core Project Platform (Foundations):** Auth/JWT, Admin bootstrap, `PUBLIC`/`PRIVATE` projects, Primary PMs, SHA-256 invitations, join requests, 5-column Kanban OCC & fractional positioning, Socket.IO real-time board & chat (`PROJECT_GROUP` & isolated `ADMIN_PM_DM`), notifications, and `ActivityLog`.
+2. **HRMS Phase 1 / 1.1 / 1.2 (Role Model, Provisioning & Concurrency Hardening):** Four global roles (`ADMIN`, `HR_MANAGER`, `MANAGER`, `EMPLOYEE`), disabled self-registration, mandatory `mustChangePassword` enforcement, `EmployeeProfile` (`EMP-XXXX`), Manager-only reporting/project-manager locks, `withManagerLock` + TOCTOU prevention, `HrAuditLog` domain separation.
+3. **HRMS Phase 2 / 2.1 (Employee Directory, My Team & Anti-Oracle Hardening):** Role-scoped paginated employee directory, `DIRECT_REPORT` vs `PROJECT_MEMBER` My Team view, self-service profile edits (`/employees/me`), and uniform `403` anti-oracle responses on `GET /api/v1/employees/:id`.
+4. **HRMS Phase 3 / 3.1 (Attendance Management & Auto-Absent Scheduler):** Daily Check-In/Out, `Asia/Kolkata` timezone conversion, 15m grace (`LATE`), 50% shift (`HALF_DAY`), incomplete day detection, Attendance Correction Requests, Company Holidays, recurring Auto-Absent scheduler, HR_MANAGER self-service parity, and formula-safe CSV export.
+5. **HRMS Phase 4 / 4.1 (Leave Management & Attendance Integration):** `CASUAL_LEAVE` / `SICK_LEAVE` / `UNPAID_LEAVE` (`FULL_DAY` / `HALF_DAY`), weekend/holiday exclusion stored in `eligibleDates`, atomic partial unique overlap guard, hierarchical RM/HR/Admin approvals, HR overrides (`previousDecision`), cancellations, anti-oracle leave lookup (`403`), and exact `eligibleDates` matching inside the attendance auto-absent scheduler.
+6. **Phase 5 (Final QA, E2E Integration, Demo Data & Documentation):** Full 18-step cross-module integration verification, deterministic HRMS + Project demo seeder (`seed:demo` / `verify:demo`) with `NODE_ENV=production` refusal and conflict preservation, timezone-aligned frontend pickers, notification deep-link fixes, and updated technical docs suite.
+

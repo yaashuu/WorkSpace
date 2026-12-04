@@ -1,475 +1,239 @@
-# WorkSpace
+# WorkSpace — Full-Stack HRMS & Project Management Platform
 
-> **A full-stack, real-time team project management and collaboration platform engineered with React, Node.js, Express, MongoDB, and Socket.IO.**
-
----
-
-## 1. Project Title & Introduction
-
-**WorkSpace** is a production-grade, multi-project team collaboration SaaS platform. It combines visual Kanban sprint tracking, fine-grained role-based access control (RBAC), and contextual real-time communication—including project group chat channels and private 1-on-1 direct messaging between Administrators and Project Managers.
-
-Engineered as a clean, modular monolith, WorkSpace enforces strict server-side authority: all permission evaluations, task ordering calculations, and concurrency checks occur on the server.
+WorkSpace is a single-tenant enterprise **Human Resource Management System (HRMS)** and **Real-Time Project Management** platform built with **React**, **TypeScript**, **Node.js**, **Express.js**, **MongoDB / Mongoose**, **JWT**, **Zod**, and **Socket.IO**.
 
 ---
 
-## 2. Problem Statement & Solution
+## Core Capabilities
 
-### The Problem
-Modern software and engineering teams frequently struggle with fragmented tooling:
-- **Disjointed Workflows:** Project discussions occur in separate messaging apps disconnected from the task boards where work is tracked.
-- **Overcomplicated Concurrency:** Collaborative drag-and-drop boards often suffer from lost updates when multiple team members move cards simultaneously, or incur high database write costs ($O(N)$ re-indexing of sibling tasks).
-- **Ambiguous Authorization:** Tools often conflate organization-wide administrative privileges with project-level leadership, leading to over-permissioned team members or chaotic access boundaries.
+### Human Resource Management (HRMS)
+- **Strict Role-Based Provisioning & Onboarding:** Closed-tenant model where public self-registration is disabled (`403 PUBLIC_REGISTRATION_DISABLED`). Only `ADMIN` (or `HR_MANAGER` within role boundaries) can provision accounts, enforcing mandatory first-login password reset (`mustChangePassword: true`).
+- **Employee Directory & Reporting Hierarchy:** Centralized `EmployeeProfile` records with unique auto-incrementing employee codes (`EMP-XXXX`), employment types/statuses, Admin-or-HR reporting manager assignments (`MANAGER` only), and deadlock-free manager demotion/deactivation dependency guards.
+- **Role-Scoped Team & Self-Service Profiles:** Managers view unified **My Team** rosters distinguishing `DIRECT_REPORT` vs `PROJECT_MEMBER`; all employees can inspect their profile and update allowed personal details (`fullName`, `email`).
+- **Attendance Management & Auto-Absence Scheduler:** Timezone-aware (`Asia/Kolkata`) Check-In / Check-Out punch tracking, automated `PRESENT` / `LATE` / `HALF_DAY` / `ABSENT` classification with fixed 15-minute grace window and immutable schedule snapshots, **Company Holidays**, recurring **Auto-Absent Scheduler** (respecting approved leave `eligibleDates` and weekly offs), **Attendance Correction Requests** workflow, and formula-safe CSV attendance exports.
+- **Leave Management:** Leave applications (`CASUAL_LEAVE`, `SICK_LEAVE`, `UNPAID_LEAVE`; `FULL_DAY` / `HALF_DAY`) with overlap prevention at database index level, server-computed `eligibleDates` excluding weekly offs and holidays, hierarchical routing (`EMPLOYEE -> Reporting Manager -> fallback HR/Admin`, `MANAGER -> HR/Admin`, `HR_MANAGER -> Admin`), withdrawal, HR override with `previousDecision` history, and approved leave cancellation.
+- **Separated HR Audit Trail:** Security-redacted, persistent `HrAuditLog` covering account provisioning, role/status mutations, reporting manager updates, attendance punches/corrections, holidays/settings, and leave decisions.
 
-### The Solution
-WorkSpace solves these challenges through an integrated, secure, and low-latency architecture:
-- **Contextual Collaboration:** Real-time group chat is directly tied to project context, complemented by isolated private direct messaging between Organization Administrators and Project Managers.
-- **High-Velocity Kanban:** Card positioning uses **fractional indexing** for $O(1)$ updates and **Optimistic Concurrency Control (OCC)** to prevent accidental overwrites during concurrent edits.
-- **Strict Role Scoping:** Distinguishes between global roles (`ADMIN` vs. `USER`) and dynamic project scopes (Primary Project Manager, Active Employee, and Public Discoverer).
-
----
-
-## 3. Application Screenshots
-
-WorkSpace strictly prohibits fabricated UI mockups. Screenshots are captured from the running application with seeded demo data.
-
-The [`screenshots/`](screenshots/) directory contains genuine captures of the running platform:
-
-| Screen | File Location | Key Capabilities Shown |
-|---|---|---|
-| **Public Landing Page** | [`screenshots/01-landing-page.png`](screenshots/01-landing-page.png) | Customer-facing SaaS presentation, value proposition, and workflow highlights. |
-| **Authentication Screen** | [`screenshots/02-login-page.png`](screenshots/02-login-page.png) | Minimalist, focused authentication card with instant validation feedback. |
-| **Workspace Dashboard** | [`screenshots/03-dashboard.png`](screenshots/03-dashboard.png) | Contextual KPI cards, project completion progress bars, and attention queue. |
-| **Project Directory** | [`screenshots/04-project-directory.png`](screenshots/04-project-directory.png) | Project cards, public/private badges, and team member counters. |
-| **Project Details & Team** | [`screenshots/05-project-details.png`](screenshots/05-project-details.png) | Team roster, membership management, join requests, and invitation link generation. |
-| **Kanban Sprint Board** | [`screenshots/06-kanban-board.png`](screenshots/06-kanban-board.png) | 5-column workflow with priority indicators, assignee avatars, and due date flags. |
-| **Real-Time Chat** | [`screenshots/07-chat.png`](screenshots/07-chat.png) | Project group messaging and private Admin–PM direct messaging channel. |
-| **Notification Center** | [`screenshots/08-notifications.png`](screenshots/08-notifications.png) | Real-time in-app alerts, unread counts, and audit activity stream. |
-
-*See [`screenshots/README.md`](screenshots/README.md) for capturing instructions and guidelines.*
+### Project Management & Real-Time Collaboration
+- **Admin-Only Workstream Governance:** Strict `PUBLIC` and `PRIVATE` project visibility isolation with single active **Primary Project Manager** governance and atomic PM reassignment/demotion.
+- **Dual Member Onboarding:** SHA-256 hashed cryptographically random 32-byte invitation tokens (supporting single/multi-use and email restriction) plus race-safe public project join requests.
+- **Kanban Task Engine:** 5-column workflow (`BACKLOG`, `TODO`, `IN_PROGRESS`, `TESTING`, `DONE`) with $O(1)$ fractional positioning, per-task optimistic concurrency control (`version`), task comments, and `ActivityLog` stream.
+- **Real-Time Communication & Notifications:** Room-scoped Socket.IO architecture delivering live Kanban board updates, project group chats (`PROJECT_GROUP`), strictly private 2-party `ADMIN_PM_DM` threads, and instant user notifications, with immediate socket eviction on project removal and instant socket termination (`disconnectUserSockets`) on user deactivation.
 
 ---
 
-## 4. Key Implemented Features
+## Global Role Model & Access Matrix
 
-- **Project Portfolio Governance:** Multi-project isolation with configurable visibility (`PUBLIC` vs. `PRIVATE`) and unique project keys.
-- **Interactive Kanban Boards:** 5 fixed workflow stages (`BACKLOG`, `TODO`, `IN_PROGRESS`, `TESTING`, `DONE`) with drag-and-drop task reordering.
-- **Fractional Task Positioning:** $O(1)$ floating-point position calculations with automated background precision rebalancing.
-- **Optimistic Concurrency Control (OCC):** Task document versioning preventing stale overwrite conflicts during collaborative sprints.
-- **Real-Time Group & Direct Messaging:** Project group chat channels alongside private, isolated 1-on-1 direct messaging between Administrators and Project Managers.
-- **Dual Onboarding Pathways:**
-  - *Cryptographic Invitations:* Time-limited, usage-capped, SHA-256 token-hashed invitation links (supporting general and email-restricted access).
-  - *Public Join Requests:* Non-members can discover public projects and submit join requests for Admin/PM review.
-- **Real-Time Notifications & Audit Logs:** In-app alert dispatch over WebSockets for task assignments, status changes, invitations, and membership events.
-- **Security Hardening:** Bcrypt password hashing (12 rounds), JWT authentication, Helmet security headers, CORS origin enforcement, and tiered IP rate limiting.
+| Role | Employee Provisioning & Directory | Attendance & Leave Oversight | Project & Task Scope |
+|---|---|---|---|
+| **`ADMIN`** | Create/edit all roles (`EMPLOYEE`, `MANAGER`, `HR_MANAGER`); assign roles; reactivate/deactivate | Full attendance records, settings, holidays, CSV export, leave overrides & cancellations (`HR_MANAGER` leave approver) | Create/edit projects, toggle visibility, assign Primary PM, access all project boards & Admin-PM DMs |
+| **`HR_MANAGER`** | Create/edit `EMPLOYEE` and `MANAGER`; cannot modify Admins or other HR Managers; cannot escalate roles | Full attendance oversight, settings, holidays, corrections, CSV export, leave overrides/cancellations + Self-service attendance & leave | Excluded from operational Project/Kanban/Chat/Activity navigation; sees only limited public project summaries if queried directly |
+| **`MANAGER`** | Read scoped directory (`DIRECT_REPORT` + `PROJECT_MEMBER` of managed projects) | Approve/reject `DIRECT_REPORT` leave requests; view Team Attendance (`GET /api/v1/attendance/team`) + Self-service attendance & leave | Serve as Primary PM on assigned projects; manage Kanban tasks, invitations, join requests, members & Admin-PM DMs |
+| **`EMPLOYEE`** | Self-service profile (`/employees/me`) & authorized own detail view only | Self-service check-in/check-out, attendance history, corrections & leave applications | Browse `PUBLIC` projects, request to join, accept invitations, collaborate on Kanban, comments & project group chat |
 
 ---
 
-## 5. User Roles & Permission Model
-
-WorkSpace enforces a separation between **Global Account Roles** and **Project Scopes**:
+## System Architecture
 
 ```mermaid
 flowchart TD
-    User["Authenticated User"] --> RoleCheck{"Global Role?"}
+    Client["React 18 SPA Frontend (Vite + TypeScript + Tailwind CSS)"]
 
-    RoleCheck -->|ADMIN| AdminScope["Organization Administrator<br/>- Global Superuser<br/>- Create Projects & Assign PMs<br/>- Toggle Visibility (Public/Private)<br/>- 1-on-1 DM with any PM"]
-
-    RoleCheck -->|USER| ProjectCheck{"Project Context?"}
-
-    ProjectCheck -->|Primary Manager| PMScope["Primary Project Manager<br/>- Manage Project Tasks & Sprints<br/>- Invite Members & Review Join Requests<br/>- Access Project Group Chat<br/>- 1-on-1 DM with Administrator"]
-
-    ProjectCheck -->|Active Member| MemberScope["Active Team Member<br/>- View Kanban Sprint Board<br/>- Move Status of Assigned Tasks<br/>- Comment on Project Tasks<br/>- Access Project Group Chat"]
-
-    ProjectCheck -->|Non-Member| PublicScope["Public Discoverer<br/>- Browse Public Project Metadata<br/>- Submit Join Request (Public only)<br/>- No access to tasks, chat, or logs"]
-```
-
-### Permission Matrix
-
-| Capability | Organization Admin (`ADMIN`) | Primary Project Manager | Active Team Member | Non-Member User |
-|---|:---:|:---:|:---:|:---:|
-| **Create New Project** | **Yes** (Exclusive) | No | No | No |
-| **Assign / Replace Primary PM** | **Yes** (Exclusive) | No | No | No |
-| **Change Project Visibility** | **Yes** (Exclusive) | No | No | No |
-| **Browse Public Project Metadata** | Yes | Yes | Yes | **Yes** |
-| **Browse Private Projects** | Yes | Assigned Only | Joined Only | **No (Hidden)** |
-| **Submit Join Request** | N/A | N/A | N/A | **Yes (Public Only)** |
-| **Approve / Reject Join Requests** | Yes | **Yes** | No | No |
-| **Generate Invitation Links** | Yes | **Yes** | No | No |
-| **Access Project Kanban Board** | Yes | Yes | Yes | No |
-| **Create & Delete Tasks** | Yes | **Yes** | No | No |
-| **Update Status of Assigned Task** | Yes | Yes | **Yes** | No |
-| **Update Status of Unassigned Task** | Yes | Yes | No | No |
-| **Post Comments on Tasks** | Yes | Yes | Yes | No |
-| **Access Project Group Chat** | Yes | Yes | Yes | No |
-| **Admin–PM Direct Message Channel** | Yes (Any PM) | Yes (Admin Only) | No | No |
-
----
-
-## 6. User Workflow
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Admin as Organization Admin
-    actor PM as Project Manager
-    actor Member as Team Member
-
-    Admin->>Admin: 1. Creates Project & Designates Primary PM
-    Admin->>PM: 2. PM receives project ownership
-    PM->>Member: 3. PM issues invitation link or approves join request
-    Member->>Member: 4. Accepts invite and joins project workspace
-    PM->>PM: 5. Creates tasks in Backlog/To-Do & assigns to Member
-    Member->>Member: 6. Moves assigned task to In Progress / Testing
-    Member->>PM: 7. Collaborates via Task Comments and Group Chat
-    PM->>Admin: 8. PM discusses roadmap with Admin via private direct message
-    Member->>PM: 9. Task marked Done, audit log recorded & metrics updated
-```
-
----
-
-## 7. Technology Stack
-
-### Frontend
-- **Framework:** React 18 with TypeScript
-- **Build Tool:** Vite
-- **Styling:** Tailwind CSS (custom design tokens and accessible contrast palettes)
-- **Icons:** Lucide React
-- **Real-Time Client:** Socket.IO Client 4.8+
-- **Routing:** Custom history-based router (`RouterContext`)
-
-### Backend
-- **Runtime:** Node.js LTS (18+ / 20+)
-- **Framework:** Express 4 with TypeScript
-- **Runtime Validation:** Zod
-- **Authentication & Security:** JSON Web Tokens (JWT), bcryptjs (12 rounds), Node.js `crypto` (SHA-256)
-- **HTTP Security:** Helmet, CORS origin allowlisting, Express Rate Limit
-- **Real-Time Server:** Socket.IO Server 4.8+
-
-### Database & Persistence
-- **Database:** MongoDB Community 6.0+ / 7.0+
-- **ODM:** Mongoose 8+
-- **Concurrency & Integrity:** Optimistic Concurrency Control (`version` counters), fractional positioning, adaptive transaction handling with compensating rollbacks on standalone instances.
-
----
-
-## 8. System Architecture
-
-WorkSpace is structured as a modular monolith where HTTP requests and WebSocket connections are handled by a single unified server instance.
-
-```mermaid
-flowchart LR
-    subgraph ClientTier["Frontend (React 18 SPA)"]
-        SPA["Vite + React App<br/>Port 5173"]
+    subgraph Backend["Node.js / Express Modular Monolith (:5000)"]
+        Security["Helmet + CORS Allowlist + Payload Limits + Express Rate Limiters"]
+        AuthMW["JWT & MongoDB Live Auth Middleware<br/>(isActive + mustChangePassword Gate)"]
+        Routers["REST Routers (/api/v1/auth, employees, attendance, leave, projects, tasks, invitations, join-requests, conversations, notifications)"]
+        Services["Domain Controllers & Services<br/>(Zod Validation, Employee & Manager Locks, Leave Duration Engine, Auto-Absent Scheduler)"]
+        SocketServer["Socket.IO Server<br/>(Handshake Auth, Room Guards, Eviction & Deactivation Cutoff)"]
     end
 
-    subgraph ServerTier["Backend (Node.js + Express)"]
-        Gateway["HTTP Gateway & Security<br/>Helmet, CORS, Rate Limiters"]
-        Router["Express REST Routers<br/>/api/v1/*"]
-        SocketServer["Socket.IO Server<br/>Handshake Auth & Room Hub"]
-        Middleware["Auth & Scope Middleware<br/>JWT & Project Verification"]
-        Controllers["Domain Controllers<br/>Zod Validation & Business Logic"]
+    subgraph Database["MongoDB Persistence (19 Collections)"]
+        HRMSCols["HRMS Collections<br/>(users, employeeprofiles, attendances, attendancecorrectionrequests,<br/>attendancesettings, companyholidays, leaverequests, hrauditlogs, counters)"]
+        PMCols["Project Collections<br/>(projects, projectmemberships, projectinvitations, joinrequests,<br/>tasks, taskcomments, conversations, messages, notifications, activitylogs)"]
     end
 
-    subgraph PersistenceTier["Persistence (MongoDB)"]
-        Mongo[(MongoDB Database<br/>11 Collections + Compound Indexes)]
-    end
-
-    SPA -->|REST API Requests| Gateway
-    SPA <-->|Bi-Directional Events| SocketServer
-    Gateway --> Router --> Middleware --> Controllers
-    Controllers --> Mongo
-    Controllers -->|Emit Events| SocketServer
-    SocketServer -->|Verify Room Scopes| Mongo
+    Client -->|HTTPS REST /api/v1| Security --> AuthMW --> Routers --> Services
+    Client <-->|WebSocket + Auth Handshake| SocketServer
+    Services -->|Broadcast Events / Evict / Disconnect| SocketServer
+    Services --> HRMSCols
+    Services --> PMCols
+    SocketServer -->|Live DB Membership & User Status Verification| Database
 ```
 
-*For in-depth architectural specifications, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).*
+For full design details, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md).
 
 ---
 
-## 9. Project Directory Structure
+## Project Structure
 
-```
+```text
 WorkSpace/
-├── client/                     # Frontend React Single Page Application
+├── package.json                  # Root convenience delegation scripts
+├── .gitignore                    # Ignores node_modules, build outputs, .env*, logs, DB files
+├── client/                       # React + Vite + TypeScript frontend
 │   ├── src/
-│   │   ├── components/         # UI kit, Kanban boards, chat panels, modals
-│   │   ├── context/            # AuthContext, RouterContext
-│   │   ├── lib/                # API client wrappers, Socket.IO client
-│   │   ├── pages/              # Landing, Login, Dashboard, Projects, Tasks, Chat
-│   │   └── types/              # TypeScript declarations
-│   ├── .env.example            # Client environment template
-│   ├── package.json            # Client dependencies and scripts
-│   └── vite.config.ts          # Vite build configuration
-├── docs/                       # Technical documentation
-│   ├── API_OVERVIEW.md         # Complete REST API endpoint directory
-│   ├── ARCHITECTURE.md         # System design, data flow, and concurrency models
-│   ├── DATABASE_SCHEMA.md      # MongoDB collections, indexes, and schemas
-│   ├── DEMO_DATA_GUIDE.md      # Demo personas, seed details, and testing steps
-│   ├── PROJECT_SPEC.md         # Authoritative technical specification
-│   └── SETUP_GUIDE.md          # Comprehensive local setup and troubleshooting
-├── screenshots/                # Application interface screenshots
-│   └── README.md               # Capture guidelines and checklist
-├── server/                     # Backend Express API & Socket.IO Server
+│   │   ├── components/           # Layout (AppShell, Sidebar, Header), Kanban, Chat, Employees, Projects, UI
+│   │   ├── context/              # AuthContext, RouterContext
+│   │   ├── lib/                  # API wrappers (api, employeeApi, attendanceApi, leaveApi, projectApi, socket)
+│   │   ├── pages/                # Role-aware Dashboard, Attendance, Leave, Employees, Team, Projects, Tasks, Chat
+│   │   └── types/                # Frontend TypeScript interfaces
+│   ├── .env.example              # Frontend configuration template
+│   └── package.json
+├── server/                       # Node.js + Express + Socket.IO backend
 │   ├── src/
-│   │   ├── config/             # Environment validation, database, and CORS
-│   │   ├── controllers/        # Request controllers and orchestration
-│   │   ├── middleware/         # Security headers, rate limiting, JWT, RBAC
-│   │   ├── models/             # 11 Mongoose schemas and compound indexes
-│   │   ├── routes/             # REST API routers (/api/v1/*)
-│   │   ├── scripts/            # CLI seeding scripts (seedAdmin, seedDemo)
-│   │   ├── sockets/            # Socket.IO connection and room management
-│   │   ├── tests/              # Automated verification and security suites
-│   │   └── utils/              # Transactions, fractional indexing, token hashing
-│   ├── .env.example            # Server environment template
-│   └── package.json            # Server dependencies and scripts
-└── README.md                   # Primary project documentation
+│   │   ├── config/               # Zod env validation, CORS policy, DB & _test isolation guards
+│   │   ├── controllers/          # Domain HTTP request controllers
+│   │   ├── errors/               # Centralized AppError hierarchy
+│   │   ├── middleware/           # Auth/RBAC, rateLimiters, project/task guards, errorHandler
+│   │   ├── models/               # 19 Mongoose models + compound & partial unique indexes
+│   │   ├── routes/               # Express /api/v1 routers
+│   │   ├── scripts/              # seedAdmin, seedDemo, verifyDemo, syncAdminCredentials, migratePhase1
+│   │   ├── services/             # attendanceService (scheduler), leaveService, notificationService
+│   │   ├── sockets/              # Socket.IO handshake auth, room auth, room eviction & user disconnect
+│   │   ├── tests/                # 18 automated integration, security, isolation, concurrency & HRMS suites
+│   │   ├── utils/                # attendanceTime, crypto, employeeCode, jwt, managerLock, password, transaction
+│   │   └── validations/          # Strict Zod request & query schemas
+│   ├── .env.example              # Backend configuration template
+│   └── package.json
+└── docs/                         # Technical documentation suite
+    ├── API_DOCUMENTATION.md      # Complete REST & Socket.IO API contract (HRMS + Projects)
+    ├── API_OVERVIEW.md           # High-level REST API quick reference
+    ├── ARCHITECTURE.md           # Architecture, concurrency & domain boundaries
+    ├── DATABASE_SCHEMA.md        # All 19 MongoDB models & index definitions
+    ├── DEMO_DATA_GUIDE.md        # Idempotent demo seeding guide & dataset breakdown
+    ├── PHASE1_MIGRATION_GUIDE.md # Upgrade guide from legacy v1 USER schema
+    ├── PROJECT_SPEC.md           # Full functional & security specification
+    ├── SECURITY.md               # Threat model & implemented security controls
+    ├── SETUP_GUIDE.md            # Local setup, configuration & troubleshooting
+    └── TESTING.md                # Full test matrix, runners & standalone MongoDB notes
 ```
+
+> **Note on UI Screenshots:** Binary screenshot assets are intentionally not committed to this repository; there are no broken screenshot image embeds in this README.
 
 ---
 
-## 10. Prerequisites
+## Quick Start & Installation
 
-Ensure your development environment meets the following requirements:
-- **Node.js:** v18.x LTS or v20.x LTS (`node -v`)
-- **npm:** v9.x or v10.x (`npm -v`)
-- **MongoDB:** v6.0 or higher (`mongod --version`) running locally or accessible via URI.
+### Prerequisites
+- **Node.js** 18+ LTS (20.x LTS or 22.x recommended)
+- **npm** 9+ / 10+
+- **MongoDB Community / Atlas** 6.0+ running locally on `mongodb://localhost:27017` (standalone or replica set)
 
----
-
-## 11. Installation & Local Setup
-
-### Step 1: Install Dependencies
+### 1. Install Dependencies
 ```bash
-# Install backend dependencies
-cd server
-npm install
-
-# Install frontend dependencies
-cd ../client
-npm install
+npm run install:all
+# Or individually:
+cd server && npm install
+cd ../client && npm install
 ```
 
-### Step 2: Configure Environment Files
-Copy the `.env.example` templates to `.env` in both folders:
+### 2. Configure Environment Files
 
-```bash
-# In server/
-cd server
-cp .env.example .env
-
-# In client/
-cd ../client
-cp .env.example .env
+**Windows (PowerShell):**
+```powershell
+Copy-Item server\.env.example server\.env
+Copy-Item client\.env.example client\.env
 ```
 
-### Step 3: Start MongoDB
-Ensure MongoDB is running locally:
+**macOS / Linux (Bash):**
 ```bash
-mongod
+cp server/.env.example server/.env
+cp client/.env.example client/.env
 ```
 
-### Step 4: Bootstrap the Administrator Account
-The initial Administrator account cannot be registered publicly via the browser. Run the server CLI seed utility:
+Ensure `server/.env` sets valid values for `MONGODB_URI`, `MONGODB_TEST_URI` (must end with `_test`), `JWT_SECRET` (minimum 16 chars in development; minimum 32 chars in production), and `CORS_ORIGIN`.
+
+### 3. Bootstrap Admin or Seed Demo Data
+
+To bootstrap an initial Administrator only:
 ```bash
-cd server
 npm run seed:admin
 ```
-*Reads `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_NAME` from `server/.env` and idempotently creates the account.*
 
-### Step 5: Start the Development Servers
-Open two terminal windows:
-
+To populate a complete **local development** HRMS + Project dataset (strictly allowed only when `NODE_ENV === 'development'` and `MONGODB_URI` targets database `workspace`):
 ```bash
-# Terminal 1: Backend API Server (Port 5000)
-cd server
-npm run dev
-
-# Terminal 2: Frontend Client (Port 5173)
-cd client
-npm run dev
-```
-
-Open `http://localhost:5173` in your browser.
-
----
-
-## 12. Environment Variable Explanations
-
-### Backend (`server/.env`)
-| Variable | Required | Description |
-|---|---|---|
-| `PORT` | No (Default: `5000`) | Port on which the Express and Socket.IO server listens. |
-| `NODE_ENV` | No (Default: `development`) | Environment mode (`development`, `production`, `test`). |
-| `MONGODB_URI` | **Yes** | Connection string for the development MongoDB database. |
-| `MONGODB_TEST_URI` | **Yes for tests** | Connection string for automated tests (must end with `_test`). |
-| `JWT_SECRET` | **Yes** | HMAC-SHA256 secret key (min 16 chars in dev, min 32 in production). |
-| `JWT_EXPIRES_IN` | No (Default: `7d`) | Token expiration window. |
-| `CORS_ORIGIN` | No | Comma-separated list of allowed origins (e.g. `http://localhost:5173`). Wildcard `*` is blocked in production. |
-| `BODY_LIMIT` | No (Default: `1mb`) | Maximum allowable incoming JSON body payload. |
-| `RATE_LIMIT_LOGIN_MAX` | No (Default: `10`) | Maximum login attempts per 15 minutes per IP. |
-| `RATE_LIMIT_REGISTER_MAX` | No (Default: `10`) | Maximum registration attempts per 15 minutes per IP. |
-| `RATE_LIMIT_API_MAX` | No (Default: `300`) | Maximum general API calls per 15 minutes per IP. |
-| `ADMIN_EMAIL` | No | Email used by `npm run seed:admin`. |
-| `ADMIN_PASSWORD` | No | Strong password used by `npm run seed:admin`. |
-| `ADMIN_NAME` | No | Full name used by `npm run seed:admin`. |
-
-### Frontend (`client/.env`)
-| Variable | Required | Description |
-|---|---|---|
-| `VITE_API_URL` | No (Default: `http://localhost:5000`) | Base URL pointing to the backend API server. |
-
----
-
-## 13. API Overview
-
-All backend endpoints are prefixed with `/api/v1`. Secured endpoints require `Authorization: Bearer <JWT>`.
-
-| Route Prefix | Domain | Key Endpoints | Access Control |
-|---|---|---|---|
-| `/api/v1/health` | Health Check | `GET /health` | Public |
-| `/api/v1/auth` | Authentication | `POST /register`, `POST /login`, `GET /me` | Public (Rate-limited) / Bearer Auth |
-| `/api/v1/users` | User Directory | `GET /me`, `GET /eligible-managers` | Authenticated / Admin Only |
-| `/api/v1/projects` | Projects | `GET /`, `POST /`, `GET /:id`, `PATCH /:id` | Scoped by Role / Admin Only |
-| `/api/v1/projects/:id` | Project Controls | `PATCH /visibility`, `PATCH /primary-manager` | **Admin Only** |
-| `/api/v1/projects/:id/members` | Memberships | `GET /members`, `DELETE /members/:userId` | Members / Admin / PM |
-| `/api/v1/invitations` | Invitations | `POST /`, `POST /accept` | Admin & PM / Authenticated User |
-| `/api/v1/join-requests` | Join Requests | `POST /`, `PATCH /:id/approve`, `PATCH /:id/reject` | Non-Members / Admin & PM |
-| `/api/v1/tasks` | Tasks & Kanban | `GET /`, `POST /`, `PATCH /:id`, `PATCH /:id/status` | Scoped by Assignee, PM, Admin |
-| `/api/v1/tasks/:id/comments` | Task Comments | `GET /comments`, `POST /comments` | Active Project Members |
-| `/api/v1/conversations` | Real-Time Chat | `GET /project/:id`, `GET /admin-pm/:id`, `POST /:id/messages` | Scoped Room Participants |
-| `/api/v1/notifications` | Notifications | `GET /`, `GET /unread-count`, `PATCH /:id/read` | Authenticated Recipient |
-
-*See [`docs/API_OVERVIEW.md`](docs/API_OVERVIEW.md) for full request/response schemas and error codes.*
-
----
-
-## 14. Database Models & Relationships
-
-WorkSpace utilizes **11 Mongoose collections** with strict referential indexing:
-
-```mermaid
-erDiagram
-    User ||--o{ Project : "creates / manages"
-    User ||--o{ ProjectMembership : "enrolled_in"
-    Project ||--o{ ProjectMembership : "has_members"
-    Project ||--o{ Task : "encloses"
-    User ||--o{ Task : "created_by / assigned_to"
-    Task ||--o{ TaskComment : "has_comments"
-    Project ||--o| Conversation : "group_chat"
-    Conversation ||--o{ Message : "contains"
-    User ||--o{ Notification : "receives"
-    Project ||--o{ ActivityLog : "logs_activity"
-```
-
-1. **`User` (`users`):** Authentication credentials, global role (`ADMIN` or `USER`), active status.
-2. **`Project` (`projects`):** Project metadata, unique uppercase key, visibility (`PUBLIC`/`PRIVATE`), primary manager reference.
-3. **`ProjectMembership` (`projectmemberships`):** User-to-project associations with `{ projectId, userId }` unique compound index.
-4. **`ProjectInvitation` (`projectinvitations`):** 32-byte cryptographic token hash (SHA-256), expiration dates, and usage counters.
-5. **`JoinRequest` (`joinrequests`):** Pending, approved, or rejected join requests for public projects.
-6. **`Task` (`tasks`):** Kanban items tracking status, priority, fractional position, and optimistic concurrency `version`.
-7. **`TaskComment` (`taskcomments`):** Chronological discussions on task cards.
-8. **`Conversation` (`conversations`):** Channel boundaries for project group chats and isolated Admin–PM direct messages.
-9. **`Message` (`messages`):** Chat messages with reverse-chronological pagination indexes.
-10. **`Notification` (`notifications`):** In-app alert records with unread tracking.
-11. **`ActivityLog` (`activitylogs`):** Immutable audit history stream of project events.
-
-*For complete field types and indexes, see [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md).*
-
----
-
-## 15. Demo Instructions
-
-WorkSpace includes a comprehensive, idempotent demo seeding engine that populates three realistic projects (`APOLLO`, `MOBILE`, `PULSE`), multiple team personas, 16 Kanban tasks, chat threads, and notifications.
-
-### Populating Demo Data
-```bash
-cd server
 npm run seed:demo
-```
-
-### Verifying Demo Integrity
-```bash
-cd server
 npm run verify:demo
 ```
 
-### Demo Personas Overview
-| Persona | Email | Global Role | Responsibilities |
-|---|---|---|---|
-| **Sarah Chen** | `pm.sarah@demo.workspace.com` | `USER` | Primary Project Manager for `APOLLO` and `PULSE`. |
-| **Marcus Vance** | `pm.marcus@demo.workspace.com` | `USER` | Primary Project Manager for `MOBILE`. |
-| **Alex Rivera** | `dev.alex@demo.workspace.com` | `USER` | Senior Backend Engineer on `APOLLO` and `PULSE`. |
-| **Elena Rostova** | `dev.elena@demo.workspace.com` | `USER` | Full Stack Engineer on `APOLLO` and `MOBILE`. |
-| **Liam Gallagher** | `qa.liam@demo.workspace.com` | `USER` | QA Automation Engineer on `APOLLO` and `MOBILE`. |
-| **Maya Patel** | `designer.maya@demo.workspace.com` | `USER` | Lead Product Designer on `MOBILE` and `PULSE`. |
-| **Workspace Admin** | Configured in `server/.env` | `ADMIN` | Organization Administrator (created via `seed:admin`). |
+### 4. Start Development Servers
+```bash
+# Terminal 1 — Backend API + Socket.IO (http://localhost:5000)
+npm run dev:server
 
-*All demo accounts use standard local development credentials. Consult [`docs/DEMO_DATA_GUIDE.md`](docs/DEMO_DATA_GUIDE.md) for testing workflows.*
+# Terminal 2 — Vite React Client (http://localhost:5173)
+npm run dev:client
+```
 
 ---
 
-## 16. Testing Instructions
+## Local Demo Dataset Credentials
 
-WorkSpace includes an extensive automated test suite covering authentication, database isolation, input validation, concurrency, and security hardening.
+> [!CAUTION]
+> **LOCAL DEVELOPMENT ONLY — DO NOT USE IN PRODUCTION:**  
+> All newly seeded demo accounts use the temporary local-only demo password `1234` hashed via `bcryptjs` inside `server/src/scripts/seedDemo.ts` with `mustChangePassword: true`. On first login, users are required to complete the mandatory password change flow (`/change-password`) using a strong password (>= 8 characters, letters, numbers, and symbols). Both `seed:demo` and `verify:demo` strictly require `NODE_ENV === 'development'` and MongoDB database name `workspace`, refusing `production`, `test`, unset/other environments, `workspace_test`, and all other database names. `verify:demo` is strictly read-only.
 
-### Running Test Suites (`server/`)
+| Account Name | Email Address | Global Role | Reporting Manager | Seeded Scope | Local Demo Password |
+|---|---|---|---|---|---|
+| `admin0` | `admin0@gmail.com` | `ADMIN` | — | Organization Admin, project owner, Admin-PM DMs | `1234` |
+| `hrmanager0` | `hrmanager0@gmail.com` | `HR_MANAGER` | *None* | HR operations, holiday/correction/leave review | `1234` |
+| `manager0` | `manager0@gmail.com` | `MANAGER` | *None* | Primary PM for `NEXUS` (Private) & `AURORA` (Public); RM for `employee0..2` | `1234` |
+| `manager1` | `manager1@gmail.com` | `MANAGER` | *None* | Primary PM for `HORIZON` (Public); RM for `employee3..5` | `1234` |
+| `employee0..2` | `employee0..2@gmail.com` | `EMPLOYEE` | `manager0` | `NEXUS`, `AURORA` members; tasks, attendance & leave records | `1234` |
+| `employee3..5` | `employee3..5@gmail.com` | `EMPLOYEE` | `manager1` | `HORIZON`, `AURORA` members; tasks, attendance & leave records | `1234` |
+
+See [`docs/DEMO_DATA_GUIDE.md`](docs/DEMO_DATA_GUIDE.md) for conflict-handling behavior if your local database already contains pre-existing accounts.
+
+---
+
+## Verification, Builds & Automated Testing
+
+### Typechecks & Production Builds
 ```bash
-# Phase 2 Core Verification (Auth, JWT, Admin Seed)
-npm run test
-
-# Security Hardening (Helmet, CORS, JWT Lock, Rate Limiting)
-npm run test:security
-
-# Database Safety Guard & Isolation
-npm run test:isolation
-
-# Broken Object Level Authorization (BOLA) & Permissions
-npm run test:authz
-
-# Zod Schema Validation & Boundary Enforcement
-npm run test:validation
-
-# Kanban Optimistic Concurrency Control (OCC)
-npm run test:concurrency
-
-# WebSocket Handshake & Room Join Security
-npm run test:socket-security
-
-# End-to-End Workflow Integration
-npm run test:integration
-```
-
-### Typecheck & Build Verification
-```bash
-# Frontend
-cd client
+# Run TypeScript checks & Vite/tsc production builds for both tiers
 npm run typecheck
 npm run build
+```
 
-# Backend
+### Automated Test Suites (`server/`)
+All test scripts enforce `MONGODB_TEST_URI` (`*_test`) database isolation before touching any collection:
+
+```bash
 cd server
-npm run typecheck
-npm run build
+npm run test                   # Core auth, role model & password baseline
+npm run test:hrms-phase1       # Phase 1 & 1.1/1.2 Employee onboarding, RBAC, demotion/TOCTOU locks
+npm run test:hrms-phase2       # Phase 2 & 2.1 Directory visibility & anti-oracle protection
+npm run test:hrms-phase3       # Phase 3 & 3.1 Attendance punches, grace/half-day, corrections, auto-absent
+npm run test:hrms-phase4       # Phase 4 & 4.1 Leave lifecycle, eligibleDates, override & auto-absent integration
+npm run test:integration       # Full E2E cross-module workflows (HRMS + Projects + Chat + Socket deactivation)
+npm run test:security          # Helmet, CORS, payload size, JWT enforcement & rate limiting
+npm run test:isolation         # Test DB naming & production URI protection guards
+npm run test:authz             # BOLA & authorization checks
+npm run test:validation        # Strict Zod input validation
+npm run test:concurrency       # Kanban task optimistic locking (version conflict 409)
+npm run test:socket-security   # Socket.IO handshake, room authorization & eviction
+npm run test:phase3            # Legacy project creation & visibility suite
+npm run test:phase4            # Legacy join request & invitation suite
+npm run test:phase5            # Legacy Kanban fractional indexing & task lifecycle suite
+npm run test:phase6            # Legacy group chat & Admin-PM DM isolation suite
+npm run test:phase7            # Legacy notification & activity audit log suite
+npm run test:managers          # Eligible manager listing suite
 ```
 
----
+*Note: On standalone MongoDB instances without replica-set transactions, atomic multi-document transaction rollbacks fall back to compensating rollbacks; transaction-specific rollback assertions in `test:phase3` (Test 14) and `test:phase4` (Test 17) are explicitly topology-skipped unless running against a MongoDB replica set.*
 
-## 17. Security Features
-
-- **No Public Admin Registration:** The first Organization Administrator must be created via the server CLI (`npm run seed:admin`). Public registration hardcodes role `USER` and ignores client-supplied role parameters.
-- **Cryptographic Token Hashing:** Invitation links are generated as 32-byte secure random tokens. Only their SHA-256 hash is persisted in MongoDB, preventing credential harvesting if database logs are exposed.
-- **Optimistic Concurrency Control:** Task mutations check the document `version` counter to prevent accidental overwrites during concurrent edits.
-- **Strict WebSocket Handshake Auth:** Socket connections require a valid JWT during handshake. Room subscriptions (`project:*`, `conversation:*`, `dm:*`) are verified against MongoDB memberships on the server before granting access.
-- **Database Isolation Guard:** Automated tests strictly refuse to execute unless connected to a database ending with `_test`, protecting development and production data from accidental truncation.
-- **Rate Limiting & Helmet Headers:** Tiered IP rate limiting prevents brute-force attacks on login, registration, and invitation acceptance. Helmet strips `x-powered-by` and enforces standard HTTP security headers.
+For detailed guidance, see [`docs/TESTING.md`](docs/TESTING.md).
 
 ---
 
-## 18. Future Improvements
+## Documentation Index
 
-- **Custom Workflow Columns:** Allow Project Managers to create custom Kanban columns beyond the default 5 stages.
-- **File & Asset Attachments:** Integrate S3-compatible object storage for file uploads in task cards and chat threads.
-- **Rich Text & Markdown Comments:** Enhance task descriptions and comments with rich text and code block formatting.
-- **Email Delivery Integration:** Connect transactional email providers (e.g. SendGrid, Amazon SES) for automated invitation delivery and task assignment notices.
-- **Full-Text Search:** Implement MongoDB Atlas Search or Elasticsearch for cross-project task and conversation keyword search.
-- **Replica Set Production Deployment:** Configure a managed MongoDB replica set (such as MongoDB Atlas) to leverage native multi-document ACID transactions in production.
+- [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) — Environment setup, scripts, standalone vs replica-set MongoDB & troubleshooting
+- [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md) — Complete REST & Socket.IO endpoint documentation
+- [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) — MongoDB collections, Mongoose schemas & compound indexes
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — System design, concurrency controls & domain separation
+- [`docs/SECURITY.md`](docs/SECURITY.md) — Authentication, authorization, anti-oracle protections & audit design
+- [`docs/TESTING.md`](docs/TESTING.md) — Automated test suites, isolation guardrails & execution guide
+- [`docs/DEMO_DATA_GUIDE.md`](docs/DEMO_DATA_GUIDE.md) — Seeded accounts, project/HRMS datasets & idempotency rules
+- [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) — Authoritative platform specification
+- [`docs/PHASE1_MIGRATION_GUIDE.md`](docs/PHASE1_MIGRATION_GUIDE.md) — Upgrading legacy v1 databases safely

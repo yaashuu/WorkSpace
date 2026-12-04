@@ -12,6 +12,7 @@
     "admin:sync-credentials": "tsx src/scripts/syncAdminCredentials.ts",
     "seed:demo": "tsx src/scripts/seedDemo.ts",
     "verify:demo": "tsx src/scripts/verifyDemo.ts",
+    "migrate:phase1": "tsx src/scripts/migratePhase1.ts",
     "test": "tsx src/tests/verifyPhase2.ts",
     "test:phase3": "tsx src/tests/verifyPhase3.ts",
     "test:phase4": "tsx src/tests/verifyPhase4.ts",
@@ -25,7 +26,12 @@
     "test:validation": "tsx src/tests/verifyInputValidationSecurity.ts",
     "test:concurrency": "tsx src/tests/verifyConcurrencySecurity.ts",
     "test:socket-security": "tsx src/tests/verifySocketSecurity.ts",
-    "test:integration": "tsx src/tests/verifyIntegrationWorkflows.ts"
+    "test:integration": "tsx src/tests/verifyIntegrationWorkflows.ts",
+    "test:hrms-phase1": "tsx src/tests/verifyHrmsPhase1.ts",
+    "test:hrms-phase2": "tsx src/tests/verifyHrmsPhase2.ts",
+    "test:hrms-phase3": "tsx src/tests/verifyHrmsPhase3.ts",
+    "test:hrms-phase4": "tsx src/tests/verifyHrmsPhase4.ts",
+    "test:demo-scripts": "tsx src/tests/verifyDemoScripts.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

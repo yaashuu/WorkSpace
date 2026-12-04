@@ -1,0 +1,24 @@
+{
+  "name": "workspace-platform",
+  "version": "2.0.0",
+  "private": true,
+  "description": "WorkSpace — Full-Stack Single-Tenant HRMS & Project Management Platform",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "typecheck:server": "npm --prefix server run typecheck",
+    "typecheck:client": "npm --prefix client run typecheck",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "build:server": "npm --prefix server run build",
+    "build:client": "npm --prefix client run build",
+    "seed:admin": "npm --prefix server run seed:admin",
+    "seed:demo": "npm --prefix server run seed:demo",
+    "verify:demo": "npm --prefix server run verify:demo",
+    "migrate:phase1": "npm --prefix server run migrate:phase1",
+    "test": "npm --prefix server run test",
+    "test:integration": "npm --prefix server run test:integration",
+    "test:hrms": "npm --prefix server run test:hrms-phase1 && npm --prefix server run test:hrms-phase2 && npm --prefix server run test:hrms-phase3 && npm --prefix server run test:hrms-phase4"
+  }
+}

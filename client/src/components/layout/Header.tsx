@@ -15,6 +15,7 @@ export interface HeaderProps {
   onMarkAllNotificationsRead: () => void;
   onNavigateToLink?: (link: string) => void;
   onViewAllNotifications?: () => void;
+  onOpenProfile?: () => void;
   searchQuery: string;
   onSearchChange: (query: string) => void;
   onTriggerToast: (type: 'info' | 'success', title: string, message?: string) => void;
@@ -30,6 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
   onMarkAllNotificationsRead,
   onNavigateToLink,
   onViewAllNotifications,
+  onOpenProfile,
   searchQuery,
   onSearchChange,
 }) => {
@@ -55,7 +57,41 @@ export const Header: React.FC<HeaderProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const isAdmin = currentUser.globalRole === 'ADMIN';
+  const getRoleDisplay = () => {
+    switch (currentUser.globalRole) {
+      case 'ADMIN':
+        return {
+          short: 'Org Administrator',
+          badge: 'ORGANIZATION ADMIN',
+          badgeClass: 'bg-purple-100 text-purple-700 border-purple-200',
+          isElevated: true,
+        };
+      case 'HR_MANAGER':
+        return {
+          short: 'HR Manager',
+          badge: 'HR MANAGER',
+          badgeClass: 'bg-indigo-100 text-indigo-700 border-indigo-200',
+          isElevated: true,
+        };
+      case 'MANAGER':
+        return {
+          short: 'Manager',
+          badge: 'MANAGER',
+          badgeClass: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+          isElevated: false,
+        };
+      case 'EMPLOYEE':
+      default:
+        return {
+          short: 'Employee',
+          badge: 'EMPLOYEE',
+          badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+          isElevated: false,
+        };
+    }
+  };
+
+  const roleDisplay = getRoleDisplay();
 
   return (
     <header className="h-16 bg-white border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-4 shrink-0 select-none z-20 relative">
@@ -238,7 +274,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {currentUser.fullName}
               </span>
               <span className="text-[10px] text-slate-500 leading-tight truncate max-w-[130px]">
-                {isAdmin ? 'Org Administrator' : 'Team Member'}
+                {roleDisplay.short}
               </span>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
@@ -261,17 +297,16 @@ export const Header: React.FC<HeaderProps> = ({
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">{currentUser.email}</p>
                     <div className="mt-1.5 flex items-center gap-1.5">
-                      {isAdmin ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleDisplay.badgeClass}`}
+                      >
+                        {roleDisplay.isElevated ? (
                           <ShieldCheck className="w-3 h-3" />
-                          ORGANIZATION ADMIN
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                        ) : (
                           <User className="w-3 h-3" />
-                          TEAM MEMBER
-                        </span>
-                      )}
+                        )}
+                        {roleDisplay.badge}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -289,8 +324,20 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               </div>
 
-              {/* Working Logout Action */}
-              <div className="p-2">
+              {/* Account Actions */}
+              <div className="p-2 space-y-1">
+                {onOpenProfile && (
+                  <button
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      onOpenProfile();
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs text-slate-700 hover:bg-slate-100 flex items-center gap-2 transition-colors font-medium"
+                  >
+                    <User className="w-3.5 h-3.5 text-slate-500" />
+                    <span>My Profile</span>
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setIsProfileOpen(false);
